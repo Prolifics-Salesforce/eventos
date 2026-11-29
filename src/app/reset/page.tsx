@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requestResetAction } from "@/app/actions";
+import { AuthShell } from "@/components/auth-shell";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
@@ -7,8 +8,7 @@ export const metadata = { robots: { index: false, follow: false } };
 export default async function ResetRequest({ searchParams }: { searchParams: Promise<{ sent?: string; notice?: string }> }) {
   const { sent, notice } = await searchParams;
   return (
-    <div className="center">
-      <div className="card">
+    <AuthShell>
         <h1>Forgot your password?</h1>
         {notice && <div className="notice" style={{ marginTop: 14 }}>{notice}</div>}
         {sent ? (
@@ -26,7 +26,6 @@ export default async function ResetRequest({ searchParams }: { searchParams: Pro
           </>
         )}
         <p className="small" style={{ margin: "16px 0 0" }}><Link href="/signin">Back to sign in</Link></p>
-      </div>
-    </div>
+      </AuthShell>
   );
 }

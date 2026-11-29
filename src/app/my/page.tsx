@@ -11,6 +11,7 @@ import { countdown } from "@/lib/describe";
 import { Poster, hueStyle } from "@/components/poster";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Brand } from "@/components/brand";
+import { AuthShell } from "@/components/auth-shell";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your events", robots: { index: false, follow: false } };
@@ -34,8 +35,7 @@ export default async function MyEvents({ searchParams }: { searchParams: Promise
 
   if (!guest) {
     return (
-      <div className="center">
-        <div className="card">
+      <AuthShell>
           <span className="kind">For attendees</span>
           <h1>Your events</h1>
           {notice && <div className="notice" style={{ marginTop: 14 }}>{notice}</div>}
@@ -60,8 +60,7 @@ export default async function MyEvents({ searchParams }: { searchParams: Promise
             </>
           )}
           <p className="small muted" style={{ margin: "18px 0 0", paddingTop: 16, borderTop: "1px solid var(--rule-soft)" }}>On the organising team? <Link href="/signin">Sign in here</Link> instead.</p>
-        </div>
-      </div>
+        </AuthShell>
     );
   }
 

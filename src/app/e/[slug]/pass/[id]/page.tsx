@@ -70,7 +70,7 @@ export default async function Pass({ params, searchParams }: { params: Promise<{
               <div className="small" style={{ marginTop: 10, opacity: 0.7 }}>Show this at the door.</div>
               {e.onlineUrl && <a className="button primary" href={e.onlineUrl} target="_blank" rel="noopener noreferrer" style={{ display: "flex", margin: "14px 0 4px" }}>Join online</a>}
               {open && (
-                <div style={{ textAlign: "left", margin: "16px 0 6px", padding: "12px 14px", borderRadius: 12, background: "#f0eefb" }}>
+                <div style={{ textAlign: "left", margin: "16px 0 6px", padding: "12px 14px", borderRadius: 12, background: "#eef4fb" }}>
                   <div style={{ fontWeight: 600 }}>Bring a colleague</div>
                   <div className="small" style={{ opacity: 0.75, margin: "2px 0 8px" }}>Share your own link. {brought.n > 0 ? `${brought.n} ${brought.n === 1 ? "person has" : "people have"} registered through it so far.` : "We will show you how many register through it."}</div>
                   <input readOnly value={`${appUrl()}/e/${e.slug}?ref=${r.number}`} aria-label="Your invitation link" style={{ fontSize: 13 }} />

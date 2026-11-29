@@ -55,7 +55,7 @@ curl -X POST localhost:3000/api/tools/event.create \
 - **Insights:** per event and across the programme: the funnel from list to lead, budget planned and actual, cost per attendee and per lead, pipeline entered by sales, return, and guest score.
 - **Agents:** Builder, Lead Intelligence, Analyst and Outreach run through the same tools as people; the Concierge answers guests on the public page. Outward-facing actions wait in the Inbox, where you can reword a draft before approving it. The Agents screen sets what each may do alone. A playbook in Settings gives every agent your organisation's rules.
 - **Banners:** each event shows a standard Prolifics picture with its name and date set on it, or a banner the organiser uploads when creating the event or in its Setup tab. Uploaded banners are kept in the database and served at `/banners/<event id>`.
-- **Several accounts at once:** each browser tab can be signed in as a different team member. "+ Another account" opens a new tab at `/t/<n>/signin`; signing in or out there leaves the other tabs alone.
+- **Several accounts at once:** each browser tab can be signed in as a different team member. My account offers "Sign in as someone else in a new tab", which opens `/t/<n>/signin`; signing in or out there leaves the other tabs alone.
 - **Team:** people with roles, password change, reset by an administrator or by an emailed link. Each role sees only its own screens. Activity is the full ledger.
 - **Privacy:** an administrator can download or erase everything held about one person (Settings).
 - **Other systems:** signed webhooks to a CRM or warehouse (Settings), and `/api/mcp` for other assistants.
@@ -77,10 +77,12 @@ It does nothing if the instance already has events.
 
 ## Design
 
-One stylesheet, `src/app/globals.css`, holds the whole design system. The Prolifics wordmark and the standard event pictures are in `public/brand/`; the mark is drawn by `src/components/brand.tsx`. Colour says who is acting:
-iris for people, mint for agents, amber for anything waiting on a person's decision, rose for refusals.
+One stylesheet, `src/app/globals.css`, holds the whole design system. The Prolifics wordmark and the standard event pictures are in `public/brand/`; the mark is drawn by `src/components/brand.tsx`. The palette is Prolifics: navy `#24275f`, blue `#1385bc` and cyan `#1097cb`, with the
+navy-blue-teal-green-orange line from the Prolifics banners. Within it, colour still says who is acting:
+blue for people, mint for agents, amber for anything waiting on a person's decision, rose for refusals.
 Type is Bricolage Grotesque for headings and Instrument Sans for text, both bundled, so nothing loads
-from an outside font service. The console is dark by design; there is no light theme yet.
+from an outside font service. Light and dark follow the device, or the switch in the top bar. The sign-in,
+password reset and guest sign-in screens share one frame (`src/components/auth-shell.tsx`) and are always light.
 
 ## Settings (`.env`)
 

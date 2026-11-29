@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { completeResetAction } from "@/app/actions";
+import { AuthShell } from "@/components/auth-shell";
 
 export const dynamic = "force-dynamic";
 // The address is the credential: keep it out of search engines and out of the Referer header of anything this page loads.
@@ -9,8 +10,7 @@ export default async function ResetPassword({ params, searchParams }: { params: 
   const { token } = await params;
   const { notice } = await searchParams;
   return (
-    <div className="center">
-      <div className="card">
+    <AuthShell>
         <h1>Choose a new password</h1>
         {notice && <div className="notice" style={{ marginTop: 14 }}>{notice}</div>}
         <form action={completeResetAction} className="stack" style={{ marginTop: 18 }}>
@@ -19,7 +19,6 @@ export default async function ResetPassword({ params, searchParams }: { params: 
           <button type="submit">Save and sign in again</button>
         </form>
         <p className="small" style={{ margin: "16px 0 0" }}><Link href="/signin">Back to sign in</Link></p>
-      </div>
-    </div>
+      </AuthShell>
   );
 }

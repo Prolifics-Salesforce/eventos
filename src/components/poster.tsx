@@ -7,8 +7,8 @@ export function hueOf(id: string): number {
   return h % 360;
 }
 
-/** Sets an event's colour on an element, for everything inside it. Add className "hue" to tint the whole page. */
-export const hueStyle = (id: string): CSSProperties => ({ ["--hue" as string]: hueOf(id) });
+/** Sets an event's colour on an element, always a Prolifics blue. Add className "hue" to tint the whole page. */
+export const hueStyle = (id: string): CSSProperties => ({ ["--hue" as string]: 195 + (hueOf(id) % 40) });
 
 /** The standard Prolifics pictures, used for every event that has no banner of its own. */
 export const HOUSE_BANNERS = ["/brand/event-edge.jpg", "/brand/event-ai.jpg", "/brand/event-health.jpg"];

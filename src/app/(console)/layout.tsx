@@ -8,8 +8,7 @@ import { agentsEnabled } from "@/agents/model";
 import { CommandBar, type Command } from "@/components/command-bar";
 import { RailNav } from "@/components/rail-nav";
 import { SlotProvider } from "@/components/slot";
-import { currentSlot, freeSlot } from "@/lib/slot-server";
-import { slotPrefix } from "@/lib/slot";
+import { currentSlot } from "@/lib/slot-server";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { initials } from "@/lib/describe";
 import { can, requirePrincipal, roleLabel } from "@/lib/session";
@@ -44,7 +43,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
     { label: "My account", href: "/account", hint: "Screen" },
   ];
   const on = agentsEnabled();
-  const [slot, spare] = await Promise.all([currentSlot(), freeSlot()]);
+  const slot = await currentSlot();
   return (
     <SlotProvider slot={slot}>
     <div className="shell">
@@ -52,8 +51,6 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
         <Link href="/today" className="brand" title="Prolifics Events"><Brand /></Link>
         <RailNav items={NAV.map((n) => ({ href: n.href, label: n.label, icon: n.icon, count: n.href === "/inbox" ? waiting.n : 0 }))} />
         <div className="foot small">
-          <Link href="/account">{principal.name}</Link>
-          <span className="small faint">{roleLabel(principal)}</span>
           <form action={signOutAction}><button className="link" type="submit">Sign out</button></form>
         </div>
       </nav>
@@ -65,7 +62,6 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
             {!on ? "Agents are off" : working.n > 0 ? `${working.n} agent ${working.n === 1 ? "run" : "runs"} in progress` : "Agents are idle"}
           </span>
           <div className="me">
-            {spare && <a href={`${slotPrefix(spare)}/signin`} target="_blank" rel="noopener" className="small" title="Sign in as someone else in a new tab. This tab stays signed in.">+ Another account</a>}
             <ThemeToggle />
             <Link href="/account" className="chip" title="Your account"><span className="avatar">{initials(principal.name)}</span><span>{principal.name.split(" ")[0]}</span><span className={`pill role ${roleLabel(principal).toLowerCase()}`}>{roleLabel(principal)}</span></Link>
           </div>
