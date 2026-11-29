@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/slot";
 import { notFound } from "next/navigation";
 import { and, desc, eq, ilike, or } from "drizzle-orm";
 import { getDb } from "@/db/client";

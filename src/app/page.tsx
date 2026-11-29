@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { go } from "@/lib/slot-server";
 
-export default function Home() {
-  redirect("/today");
+export default async function Home() {
+  await go("/today");
 }

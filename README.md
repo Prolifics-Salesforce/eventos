@@ -54,6 +54,7 @@ curl -X POST localhost:3000/api/tools/event.create \
 - **Messaging:** messages to a segment of guests, now or at a set time; a confirmation on registration with your own note; reminders a day and an hour before; a feedback request afterwards. Every email carries an unsubscribe link and goes out as text and HTML. Email goes out over SMTP once `SMTP_URL` is set.
 - **Insights:** per event and across the programme: the funnel from list to lead, budget planned and actual, cost per attendee and per lead, pipeline entered by sales, return, and guest score.
 - **Agents:** Builder, Lead Intelligence, Analyst and Outreach run through the same tools as people; the Concierge answers guests on the public page. Outward-facing actions wait in the Inbox, where you can reword a draft before approving it. The Agents screen sets what each may do alone. A playbook in Settings gives every agent your organisation's rules.
+- **Several accounts at once:** each browser tab can be signed in as a different team member. "+ Another account" opens a new tab at `/t/<n>/signin`; signing in or out there leaves the other tabs alone.
 - **Team:** people with roles, password change, reset by an administrator or by an emailed link. Each role sees only its own screens. Activity is the full ledger.
 - **Privacy:** an administrator can download or erase everything held about one person (Settings).
 - **Other systems:** signed webhooks to a CRM or warehouse (Settings), and `/api/mcp` for other assistants.

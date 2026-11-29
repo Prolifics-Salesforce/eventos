@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/slot";
 import { notFound } from "next/navigation";
 import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, like as likeOp, min, or, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
@@ -14,6 +14,7 @@ import { eventInsights, money } from "@/lib/insights";
 import { can, requirePrincipal } from "@/lib/session";
 import { formatWhen, isoToZonedLocal, timeZones } from "@/lib/when";
 import { Denied } from "@/components/denied";
+import { here as inSlot } from "@/lib/slot-server";
 import { Poster, hueStyle } from "@/components/poster";
 
 
@@ -236,7 +237,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             )}
             <span style={{ flex: 1 }} />
             <Link className="button" href={`/events/${e.id}/badges`} target="_blank">Print badges</Link>
-            <a className="button" href={`/events/${e.id}/export`}>Export CSV</a>
+            <a className="button" href={await inSlot(`/events/${e.id}/export`)}>Export CSV</a>
           </div>
           {toApprove > 0 && <div className="notice quiet" style={{ borderColor: "var(--amber)", color: "var(--amber)" }}>{toApprove} {toApprove === 1 ? "guest is" : "guests are"} waiting for your approval.</div>}
           {editing && can(me, "contact.write") && (

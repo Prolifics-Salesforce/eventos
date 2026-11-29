@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/slot";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { can, requirePrincipal } from "@/lib/session";

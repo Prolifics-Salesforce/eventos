@@ -1,14 +1,15 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/slot";
 import { usePathname } from "next/navigation";
 import { Icon } from "./icons";
+import { unslotted } from "@/lib/slot";
 
 export type RailItem = { href: string; label: string; icon: string; count?: number };
 
 /** The main navigation, with the screen you are on picked out. */
 export function RailNav({ items }: { items: RailItem[] }) {
-  const path = usePathname();
+  const path = unslotted(usePathname());
   return (
     <>
       {items.map((n) => {

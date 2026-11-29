@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { sysApiKey, sysUser, webhook } from "@/db/schema";
 import { apiKeyCreateAction, apiKeyRevokeAction, erasePersonAction, playbookAction, webhookCreateAction, webhookRemoveAction } from "@/app/actions";
 import { requirePrincipal } from "@/lib/session";
+import { here } from "@/lib/slot-server";
 import { getProperty } from "@/platform/properties";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ notice?: string; ok?: string }> }) {
@@ -66,7 +67,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <section className="section" style={{ maxWidth: 560 }}>
         <h2>A person's data <small>privacy requests</small></h2>
         <p className="small muted" style={{ marginTop: 0 }}>When someone asks what you hold about them, or asks to be removed. Find them by the email they registered with.</p>
-        <form action="/settings/person" method="post" className="row" style={{ marginBottom: 18 }}>
+        <form action={await here("/settings/person")} method="post" className="row" style={{ marginBottom: 18 }}>
           <label style={{ flex: 1 }}>Email<input name="email" type="email" required autoComplete="off" /></label>
           <button type="submit" className="ghost">Download their data</button>
         </form>

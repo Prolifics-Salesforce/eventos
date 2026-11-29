@@ -1,11 +1,12 @@
-import { redirect } from "next/navigation";
 import { signInAction } from "@/app/actions";
 import { currentPrincipal } from "@/lib/session";
+import { currentSlot, go } from "@/lib/slot-server";
 
 export const dynamic = "force-dynamic";
 
 export default async function SignIn({ searchParams }: { searchParams: Promise<{ notice?: string; ok?: string }> }) {
-  if (await currentPrincipal()) redirect("/");
+  if (await currentPrincipal()) await go("/");
+  const slot = await currentSlot();
   const { notice, ok } = await searchParams;
   return (
     <div className="center">
@@ -13,6 +14,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
         <div className="brand" style={{ padding: 0, fontSize: 32 }}>Event<i>OS</i></div>
         <span className="kind" style={{ display: "block", margin: "14px 0 4px" }}>For the organising team</span>
         <p className="muted" style={{ margin: "0 0 22px" }}>Your events, run with a team of agents you stay in charge of.</p>
+        {slot > 0 && <div className="notice quiet">This tab signs in on its own. Anyone signed in in your other tabs stays signed in.</div>}
         {notice && <div className="notice">{notice}</div>}
         {ok && <div className="notice good">{ok}</div>}
         <form action={signInAction} className="stack">

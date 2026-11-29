@@ -3,7 +3,7 @@
  * recipient will read it, the change as before and after. The raw request is
  * one click away for anyone who wants it.
  */
-import Link from "next/link";
+import Link from "@/components/slot";
 import { and, count, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { contact, event, registration, task } from "@/db/schema";

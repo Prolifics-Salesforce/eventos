@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/slot";
 import { asc, ne } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { event } from "@/db/schema";

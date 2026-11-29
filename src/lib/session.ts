@@ -1,16 +1,19 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import { principalForSession } from "@/platform/auth";
 import type { Permission } from "@/platform/permissions";
 import type { Principal } from "@/platform/principal";
+import { sessionCookieName } from "./slot";
+import { currentSlot, go } from "./slot-server";
 
-export const SESSION_COOKIE = "eventos_session";
+/** The sign-in cookie of slot 0, the plain addresses. Other tabs use their own slot's cookie (lib/slot.ts). */
+export const SESSION_COOKIE = sessionCookieName(0);
 
 /** Looked up once per request, however many layouts, pages and components ask. */
 export const currentPrincipal = cache(async (): Promise<Principal | null> => {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  // Each tab reads the sign-in of its own slot, so people signed in in other tabs are left alone.
+  const token = (await cookies()).get(sessionCookieName(await currentSlot()))?.value;
   return token ? principalForSession(await getDb(), token) : null;
 });
 
@@ -21,7 +24,7 @@ export const currentPrincipal = cache(async (): Promise<Principal | null> => {
  */
 export async function requirePrincipal(): Promise<Principal> {
   const principal = await currentPrincipal();
-  if (!principal) redirect("/signin");
+  if (!principal) return go("/signin");
   return principal;
 }
 

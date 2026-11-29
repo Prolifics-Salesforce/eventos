@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/slot";
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { event, task } from "@/db/schema";
@@ -7,6 +7,9 @@ import { signOutAction } from "@/app/actions";
 import { agentsEnabled } from "@/agents/model";
 import { CommandBar, type Command } from "@/components/command-bar";
 import { RailNav } from "@/components/rail-nav";
+import { SlotProvider } from "@/components/slot";
+import { currentSlot, freeSlot } from "@/lib/slot-server";
+import { slotPrefix } from "@/lib/slot";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { initials } from "@/lib/describe";
 import { can, requirePrincipal, roleLabel } from "@/lib/session";
@@ -40,7 +43,9 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
     { label: "My account", href: "/account", hint: "Screen" },
   ];
   const on = agentsEnabled();
+  const [slot, spare] = await Promise.all([currentSlot(), freeSlot()]);
   return (
+    <SlotProvider slot={slot}>
     <div className="shell">
       <nav className="rail" aria-label="Main">
         <Link href="/today" className="brand">Event<i>OS</i></Link>
@@ -59,6 +64,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
             {!on ? "Agents are off" : working.n > 0 ? `${working.n} agent ${working.n === 1 ? "run" : "runs"} in progress` : "Agents are idle"}
           </span>
           <div className="me">
+            {spare && <a href={`${slotPrefix(spare)}/signin`} target="_blank" rel="noopener" className="small" title="Sign in as someone else in a new tab. This tab stays signed in.">+ Another account</a>}
             <ThemeToggle />
             <Link href="/account" className="chip" title="Your account"><span className="avatar">{initials(principal.name)}</span><span>{principal.name.split(" ")[0]}</span><span className={`pill role ${roleLabel(principal).toLowerCase()}`}>{roleLabel(principal)}</span></Link>
           </div>
@@ -66,5 +72,6 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
         <main className="page">{children}</main>
       </div>
     </div>
+    </SlotProvider>
   );
 }

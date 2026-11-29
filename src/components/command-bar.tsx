@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { slotPath } from "@/lib/slot";
+import { useSlot } from "./slot";
 
 export type Command = { label: string; href: string; hint: string };
 
 /** Jump anywhere by typing. Press ⌘K or Ctrl K from any screen. */
 export function CommandBar({ commands }: { commands: Command[] }) {
   const router = useRouter();
+  const slot = useSlot();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -33,7 +36,7 @@ export function CommandBar({ commands }: { commands: Command[] }) {
     setOpen(false);
     setQuery("");
     input.current?.blur();
-    router.push(href);
+    router.push(slotPath(href, slot));
   };
 
   return (
