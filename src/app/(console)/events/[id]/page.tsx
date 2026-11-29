@@ -478,7 +478,9 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             <h2>Recently sent <small>for this event</small></h2>
             {messages.length === 0 ? <div className="empty">Nothing sent yet. Confirmations and reminders go out on their own.</div> : (
               <div className="feed">{messages.map((m) => (
-                <div key={m.id}><span><span style={{ fontWeight: 500 }}>{m.subject ?? "WhatsApp message"}</span><span className="small muted" style={{ display: "block" }}>{m.recipient}</span></span><span className={`pill ${m.status}`} style={{ marginLeft: "auto" }}>{m.status}</span></div>
+                <div key={m.id}><span><span style={{ fontWeight: 500 }}>{m.subject ?? "WhatsApp message"}</span><span className="small muted" style={{ display: "block" }}>{m.recipient}</span>
+                  {m.lastError && m.status !== "sent" && <span className="small" style={{ display: "block", color: "var(--rose)" }}>{m.status === "failed" ? "Gave up" : `Tried ${m.attempts} time${m.attempts === 1 ? "" : "s"}, trying again`}: {m.lastError.slice(0, 220)}</span>}</span>
+                  <span className={`pill ${m.status}`} style={{ marginLeft: "auto" }}>{m.status === "pending" && m.attempts > 0 ? "retrying" : m.status}</span></div>
               ))}</div>
             )}
           </section>
