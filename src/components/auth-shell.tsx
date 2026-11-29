@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Brand } from "./brand";
+import { CubeArt } from "./cube-art";
 
 /** The frame of every sign-in screen: the Prolifics Events mark over a white form panel, with the artwork beside it. */
 export function AuthShell({ children }: { children: ReactNode }) {
@@ -10,8 +11,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       <div className="art" aria-hidden="true">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/signin-art.svg" alt="" />
+        <CubeArt />
       </div>
     </div>
   );

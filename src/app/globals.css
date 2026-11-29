@@ -366,9 +366,43 @@ td.num form.actions { flex-wrap: nowrap; } td.num, th.num { text-align: right; f
 .auth .art { position: relative; overflow: hidden; display: grid; place-items: center;
   background: radial-gradient(60% 55% at 70% 30%, #ffffff 0%, rgba(255, 255, 255, 0) 70%), radial-gradient(50% 60% at 20% 90%, rgba(16, 151, 203, 0.14), transparent 70%), linear-gradient(160deg, #f3f7fc 0%, #e6eef8 100%); }
 .auth .art::before { content: ""; position: absolute; width: 70vmin; height: 70vmin; right: -14vmin; top: -18vmin; border-radius: 50%; background: rgba(255, 255, 255, 0.7); }
-.auth .art img { position: relative; width: min(88%, 820px); height: auto; animation: float 7s ease-in-out infinite; }
-@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
 @media (max-width: 860px) { .auth { grid-template-columns: 1fr; } .auth .art { display: none; } .auth .pane { box-shadow: none; min-height: 100vh; } }
-@media (prefers-reduced-motion: reduce) { .auth .art img { animation: none; } }
 .auth h1 { font-size: 26px; text-align: center; } .auth .pane > .kind { text-align: center; margin-bottom: -14px; }
 .auth .pane > p { margin: 0; text-align: center; }
+
+/* The sign-in artwork: real 3D cubes. --s is a cube's edge; every face is shaded from the cube's colour (--c). */
+.cubes { position: relative; width: 100%; height: 100%; min-height: 560px; }
+.cube { position: absolute; width: var(--s); height: var(--s); transform-style: preserve-3d; --c: #ffffff; --edge: rgba(20, 45, 110, 0.22); }
+.cube.navy { --c: #2c3480; --edge: transparent; } .cube.blue { --c: #1688c4; --edge: transparent; } .cube.cyan { --c: #3cbcec; --edge: transparent; }
+.cube.teal { --c: #2fa3b5; --edge: transparent; } .cube.orange { --c: #f29a35; --edge: transparent; }
+.cube .f { position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--edge); backface-visibility: hidden; }
+.cube .front { transform: translateZ(calc(var(--s) / 2)); background: var(--c); }
+.cube .back { transform: rotateY(180deg) translateZ(calc(var(--s) / 2)); background: color-mix(in srgb, var(--c) 86%, #0b1640); }
+.cube .right { transform: rotateY(90deg) translateZ(calc(var(--s) / 2)); background: color-mix(in srgb, var(--c) 80%, #0b1640); }
+.cube .left { transform: rotateY(-90deg) translateZ(calc(var(--s) / 2)); background: color-mix(in srgb, var(--c) 92%, #0b1640); }
+.cube .top { transform: rotateX(90deg) translateZ(calc(var(--s) / 2)); background: color-mix(in srgb, var(--c) 72%, #ffffff); }
+.cube .bottom { transform: rotateX(-90deg) translateZ(calc(var(--s) / 2)); background: color-mix(in srgb, var(--c) 70%, #0b1640); }
+.cube.white .front { background: #eaf0f8; } .cube.white .back { background: #d9e2ef; } .cube.white .right { background: #cbd6e6; }
+.cube.white .left { background: #dfe7f2; } .cube.white .top { background: #ffffff; } .cube.white .bottom { background: #c2cee0; }
+
+/* The block turns once every minute; slow enough to read as calm, fast enough to see it is alive. */
+.cubes::after { content: ""; position: absolute; z-index: 0; left: 50%; top: calc(46% + clamp(110px, 11vw, 150px)); width: clamp(260px, 28vw, 380px); height: 46px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(20, 42, 100, 0.22), transparent); }
+.cubes .stage { position: absolute; left: 50%; top: 46%; width: 0; height: 0; perspective: 1600px; --s: clamp(64px, 7.4vw, 104px); }
+.cubes .block { position: absolute; transform-style: preserve-3d; animation: revolve 60s linear -7.5s infinite; }
+.cubes .block .cube { left: calc(var(--s) * -0.5); top: calc(var(--s) * -0.5);
+  transform: translate3d(calc((var(--x) - 1) * var(--s)), calc((1 - var(--z)) * var(--s)), calc((var(--y) - 1) * var(--s))); }
+@keyframes revolve { from { transform: rotateX(-32deg) rotateY(0deg); } to { transform: rotateX(-32deg) rotateY(360deg); } }
+
+/* Cubes drifting round it, each turning at its own pace. */
+.cubes .drift { position: absolute; width: 0; height: 0; perspective: 700px; animation: bob 8s ease-in-out infinite; }
+.cubes .drift .spin { position: absolute; transform-style: preserve-3d; animation: tumble 30s linear infinite; }
+.cubes .drift .cube { left: calc(var(--s) * -0.5); top: calc(var(--s) * -0.5); }
+@keyframes tumble { from { transform: rotateX(-24deg) rotateY(0deg) rotateZ(0deg); } to { transform: rotateX(336deg) rotateY(360deg) rotateZ(0deg); } }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
+
+/* The Prolifics Events mark on a navy card, in front of the block. */
+.cubes .logo-card { position: absolute; z-index: 2; left: 50%; top: calc(46% + clamp(170px, 17vw, 230px)); transform: translateX(-50%); padding: 20px 30px 22px; border-radius: 22px;
+  background: linear-gradient(150deg, #2a3178, #1b1f55); color: #fff; box-shadow: 0 30px 60px -24px rgba(13, 26, 68, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.12); animation: bob-c 9s ease-in-out infinite; }
+@keyframes bob-c { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, -10px); } }
+.cubes .logo-card .pbrand { color: #fff; }
+@media (prefers-reduced-motion: reduce) { .cubes .block, .cubes .drift, .cubes .drift .spin, .cubes .logo-card { animation: none; } .cubes .block { transform: rotateX(-32deg) rotateY(38deg); } }
