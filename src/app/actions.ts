@@ -93,6 +93,11 @@ export async function createEventAction(form: FormData) {
     timezone, startsAt: startsAt ? zonedToIso(startsAt, timezone) : undefined,
   });
   if (result.status === "ok") {
+    const banner = text(form, "banner");
+    if (banner) {
+      const saved = await invoke(await getDb(), principal, "event.set_banner", { eventId: result.output.id, image: banner });
+      if (saved.status !== "ok") return go(`/events/${result.output.id}?notice=${encodeURIComponent(`The event is created, but its banner was not saved: ${explain(saved)}`)}`);
+    }
     revalidatePath("/events");
     return go(`/events/${result.output.id}`);
   }
@@ -440,11 +445,25 @@ export async function updateDetailsAction(form: FormData) {
   const eventId = text(form, "eventId")!;
   const timezone = text(form, "timezone") ?? DEFAULT_TIMEZONE;
   const when = (key: string) => { const v = text(form, key); return v ? zonedToIso(v, timezone) : null; };
-  return done(returnTo(form, `/events/${eventId}`), await invoke(await getDb(), principal, "event.update", {
+  // The banner: an uploaded picture wins, then going back to the standard picture, then a web address.
+  // An uploaded banner lives at our own address, which the web-address box neither shows nor clears.
+  const banner = text(form, "banner");
+  const removeBanner = Boolean(form.get("bannerRemove"));
+  const coverUrl = text(form, "coverImageUrl");
+  const cover = banner || removeBanner ? undefined : coverUrl ?? (form.get("hadCoverUrl") ? null : undefined);
+  const db = await getDb();
+  const back = returnTo(form, `/events/${eventId}`);
+  const result = await invoke(db, principal, "event.update", {
     eventId, name: text(form, "name"), slug: text(form, "slug"), startsAt: when("startsAt"), endsAt: when("endsAt"), hostName: text(form, "hostName") ?? null, onlineUrl: text(form, "onlineUrl") ?? null,
-    venue: text(form, "venue") ?? null, locationUrl: text(form, "locationUrl") ?? null, coverImageUrl: text(form, "coverImageUrl") ?? null,
+    venue: text(form, "venue") ?? null, locationUrl: text(form, "locationUrl") ?? null, coverImageUrl: cover,
     description: text(form, "description")?.replace(/\r\n/g, "\n") ?? null, brief: text(form, "brief")?.replace(/\r\n/g, "\n") ?? null,
-  }), "Saved");
+  });
+  if (result.status === "ok" && (banner || removeBanner)) {
+    const saved = await invoke(db, principal, "event.set_banner", { eventId, image: banner ?? null });
+    if (saved.status !== "ok") return done(back, saved);
+  }
+  revalidatePath("/events");
+  return done(back, result, "Saved");
 }
 
 export async function cancelEventAction(form: FormData) {

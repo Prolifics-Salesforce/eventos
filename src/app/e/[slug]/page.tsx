@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { registerGuestAction } from "@/app/actions";
 import { initials } from "@/lib/describe";
 import { emailIsSetUp } from "@/tools/portal";
+import { Brand } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -39,10 +40,11 @@ export default async function PublicEvent({ params, searchParams }: { params: Pr
 
   return (
     <div className="hue" style={hueStyle(e.id)}>
+      <div style={{ position: "absolute", top: 20, left: 22 }}><Brand size="sm" /></div>
       <div style={{ position: "absolute", top: 16, right: 16 }}><ThemeToggle /></div>
       <div className="evt">
+        <div className="evt-hero"><Poster event={e} /></div>
         <aside className="side">
-          <Poster event={e} />
           {e.hostName && (
             <div className="by">
               <span className="avatar" style={{ width: 38, height: 38, fontSize: 14 }}>{initials(e.hostName)}</span>

@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { can, requirePrincipal } from "@/lib/session";
 import { Denied } from "@/components/denied";
+import { LiveRefresh } from "@/components/live-refresh";
 
 import { sysAudit, sysJournal, task } from "@/db/schema";
 import { ago, initials, stepLabel } from "@/lib/describe";
@@ -24,7 +25,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   const held = calls.filter((c) => c.status === "held").length;
   return (
     <>
-      {working && <meta httpEquiv="refresh" content="3" />}
+      {working && <LiveRefresh />}
       <div className="crumb"><Link href="/runs">Agent runs</Link> / {run.number}</div>
       <div className="head">
         <div>

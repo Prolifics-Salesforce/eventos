@@ -1,6 +1,6 @@
 import { and, count, eq, inArray, ne, notInArray } from "drizzle-orm";
 import { z } from "zod";
-import { contact, event, eventSession, formField, lead, registration, sessionSpeaker, task } from "@/db/schema";
+import { contact, event, eventBanner, eventSession, formField, lead, registration, sessionSpeaker, task } from "@/db/schema";
 import type { Db } from "@/db/client";
 import { budgetItem } from "@/db/schema";
 import { eventInsights } from "@/lib/insights";
@@ -257,6 +257,40 @@ export const eventUpdate = defineTool({
     if (!row) throw new ToolError("not_found", "No such event");
     await ctx.emit("event.updated", { eventId });
     return row;
+  },
+});
+
+/** The largest banner accepted, after the browser has shrunk it. */
+export const BANNER_MAX_BYTES = 3_000_000;
+const bannerImage = z.string().max(Math.ceil(BANNER_MAX_BYTES * 4 / 3) + 100)
+  .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/, "Use a JPEG, PNG or WebP picture");
+
+export const eventSetBanner = defineTool({
+  name: "event.set_banner",
+  description: "Upload the banner picture shown on an event's page, its card and the guest's account, or send null to go back to the standard picture. A landscape picture about 1200 by 630 or larger works best.",
+  permission: "event.write",
+  risk: "write",
+  input: z.object({ eventId: z.uuid(), image: bannerImage.nullable().describe("A data: address holding a JPEG, PNG or WebP picture, or null to remove the banner") }),
+  redact: ["image"],
+  async handler(ctx, { eventId, image }) {
+    const [found] = await ctx.db.select({ id: event.id, cover: event.coverImageUrl }).from(event).where(eq(event.id, eventId));
+    if (!found) throw new ToolError("not_found", "No such event");
+    if (image === null) {
+      await ctx.db.delete(eventBanner).where(eq(eventBanner.eventId, eventId));
+      await ctx.db.update(event).set({ coverImageUrl: null, updatedBy: ctx.principal.id, updatedAt: new Date() }).where(eq(event.id, eventId));
+      await ctx.emit("event.updated", { eventId });
+      return { eventId, banner: null };
+    }
+    const [, mime, data] = image.match(/^data:(image\/[a-z]+);base64,(.*)$/)!;
+    if (Buffer.byteLength(data, "base64") > BANNER_MAX_BYTES) throw new ToolError("too_large", "That picture is too large. Use one under 3 MB.");
+    const now = new Date();
+    await ctx.db.insert(eventBanner).values({ eventId, mime, data, updatedAt: now })
+      .onConflictDoUpdate({ target: eventBanner.eventId, set: { mime, data, updatedAt: now } });
+    // The version in the address makes browsers fetch the new picture at once, while still caching each one for good.
+    const url = `/banners/${eventId}?v=${now.getTime().toString(36)}`;
+    await ctx.db.update(event).set({ coverImageUrl: url, updatedBy: ctx.principal.id, updatedAt: now }).where(eq(event.id, eventId));
+    await ctx.emit("event.updated", { eventId });
+    return { eventId, banner: url };
   },
 });
 

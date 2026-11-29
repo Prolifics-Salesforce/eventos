@@ -10,24 +10,33 @@ export function hueOf(id: string): number {
 /** Sets an event's colour on an element, for everything inside it. Add className "hue" to tint the whole page. */
 export const hueStyle = (id: string): CSSProperties => ({ ["--hue" as string]: hueOf(id) });
 
+/** The standard Prolifics pictures, used for every event that has no banner of its own. */
+export const HOUSE_BANNERS = ["/brand/event-edge.jpg", "/brand/event-ai.jpg", "/brand/event-health.jpg"];
+
+/** The standard picture for one event. Always the same one for the same event. */
+export const defaultBanner = (id: string) => HOUSE_BANNERS[hueOf(id) % HOUSE_BANNERS.length];
+
 type PosterEvent = { id: string; name: string; startsAt: Date | null; timezone: string; coverImageUrl: string | null };
 
 /**
- * The picture an event is known by. The organiser's cover image when there is
- * one; otherwise a poster drawn from the event's own colour and date, so no
- * event ever shows a blank box.
+ * The picture an event is known by. The organiser's own banner when there is one;
+ * otherwise a standard Prolifics picture with the event's name and date set on it,
+ * where the logo and the clear space on the left are made for a title.
  */
 export function Poster({ event: e, size, children }: { event: PosterEvent; size?: "mini" | "wide"; children?: React.ReactNode }) {
-  const part = (opts: Intl.DateTimeFormatOptions) => (e.startsAt ? new Intl.DateTimeFormat("en-IN", { timeZone: e.timezone, ...opts }).format(e.startsAt) : "");
+  const own = e.coverImageUrl;
+  const date = e.startsAt
+    ? new Intl.DateTimeFormat("en-IN", { timeZone: e.timezone, weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(e.startsAt)
+    : "Date to be announced";
   return (
-    <div className={`poster ${size ?? ""}`} style={hueStyle(e.id)}>
-      {e.coverImageUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={e.coverImageUrl} alt="" />
-      ) : (
-        <div>
-          {e.startsAt ? <><div className="mon">{part({ month: "short" })}</div><div className="day">{part({ day: "numeric" })}</div></> : <div className="mon">Date to come</div>}
-          {!size && <div className="nm">{e.name}</div>}
+    <div className={`poster banner ${size ?? ""} ${own ? "own" : "house"}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={own ?? defaultBanner(e.id)} alt="" />
+      {!own && size !== "mini" && (
+        <div className="cap" aria-hidden="true">
+          <span className="kicker">Event</span>
+          <span className="t">{e.name}</span>
+          <span className="on-date">{date}</span>
         </div>
       )}
       {children}

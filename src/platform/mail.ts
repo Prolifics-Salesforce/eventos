@@ -8,7 +8,7 @@ const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
  * from the plain text at the moment of sending, so the two can never differ
  * in what they say. ORG_NAME and BRAND_COLOR set the name and the colour.
  */
-export function emailHtml(text: string, org = process.env.ORG_NAME ?? "EventOS", colour = process.env.BRAND_COLOR ?? "#6b5bd6"): string {
+export function emailHtml(text: string, org = process.env.ORG_NAME ?? "Prolifics Events", colour = process.env.BRAND_COLOR ?? "#6b5bd6"): string {
   const [body, footer] = text.split("\n\n—\n");
   const linked = (s: string) => escape(s).replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}" style="color:${colour}">${url}</a>`);
   const paragraphs = body.split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${linked(p).replace(/\n/g, "<br>")}</p>`).join("");

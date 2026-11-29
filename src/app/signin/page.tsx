@@ -1,6 +1,7 @@
 import { signInAction } from "@/app/actions";
 import { currentPrincipal } from "@/lib/session";
 import { currentSlot, go } from "@/lib/slot-server";
+import { Brand } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,8 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   return (
     <div className="center">
       <div className="card">
-        <div className="brand" style={{ padding: 0, fontSize: 32 }}>Event<i>OS</i></div>
+        <div className="pro-line" style={{ margin: "-6px 0 26px" }} />
+        <Brand size="lg" tagline />
         <span className="kind" style={{ display: "block", margin: "14px 0 4px" }}>For the organising team</span>
         <p className="muted" style={{ margin: "0 0 22px" }}>Your events, run with a team of agents you stay in charge of.</p>
         {slot > 0 && <div className="notice quiet">This tab signs in on its own. Anyone signed in in your other tabs stays signed in.</div>}

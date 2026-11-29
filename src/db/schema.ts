@@ -279,6 +279,18 @@ export const event = pgTable("event", {
   onlineUrl: text("online_url"),
 });
 
+/**
+ * A banner picture uploaded for an event, kept in the database because a serverless host has no lasting disk.
+ * Served at /banners/<event id>; the event's coverImageUrl points there once one is uploaded.
+ */
+export const eventBanner = pgTable("event_banner", {
+  eventId: uuid("event_id").primaryKey().references(() => event.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(),
+  /** The picture itself, base64. */
+  data: text("data").notNull(),
+  updatedAt: ts("sys_updated_at").notNull().defaultNow(),
+});
+
 /** What an event is expected to cost and what it did cost, line by line. Whole currency units. */
 export const budgetItem = pgTable(
   "budget_item",

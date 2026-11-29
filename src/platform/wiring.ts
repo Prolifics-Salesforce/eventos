@@ -16,7 +16,7 @@ export function wire(): Promise<void> {
     setDriver("webhook", webhookDriver(getDb));
     if (process.env.SMTP_URL) {
       const { smtpDriver } = await import("./mail");
-      setDriver("email", await smtpDriver(process.env.SMTP_URL, process.env.MAIL_FROM ?? "EventOS <no-reply@localhost>"));
+      setDriver("email", await smtpDriver(process.env.SMTP_URL, process.env.MAIL_FROM ?? "Prolifics Events <no-reply@localhost>"));
     }
   })());
 }

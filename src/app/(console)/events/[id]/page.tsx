@@ -15,7 +15,8 @@ import { can, requirePrincipal } from "@/lib/session";
 import { formatWhen, isoToZonedLocal, timeZones } from "@/lib/when";
 import { Denied } from "@/components/denied";
 import { here as inSlot } from "@/lib/slot-server";
-import { Poster, hueStyle } from "@/components/poster";
+import { Poster, hueStyle, defaultBanner } from "@/components/poster";
+import { BannerPicker } from "@/components/banner-picker";
 
 
 const NEXT_STATUS: Record<EventStatus, { status: EventStatus; label: string }[]> = {
@@ -585,7 +586,9 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <label>Link to a map of the venue (optional)<input name="locationUrl" type="url" placeholder="https://maps.app.goo.gl/…" defaultValue={e.locationUrl ?? ""} /></label>
               <label>Link to join online, for an online or hybrid event (optional)<input name="onlineUrl" type="url" placeholder="https://meet.example.com/…" defaultValue={e.onlineUrl ?? ""} /></label>
               <label>What guests read on the public page<textarea name="description" rows={6} maxLength={10000} defaultValue={e.description ?? ""} placeholder="What the event is, who it is for and what will happen. A blank line starts a new paragraph." /></label>
-              <label>Cover picture, as a web address (optional)<input name="coverImageUrl" type="url" placeholder="https://…/cover.jpg" defaultValue={e.coverImageUrl ?? ""} /></label>
+              <BannerPicker current={e.coverImageUrl} fallback={defaultBanner(e.id)} />
+              <label>Or use a picture from a web address (optional)<input name="coverImageUrl" type="url" placeholder="https://…/banner.jpg" defaultValue={e.coverImageUrl?.startsWith("https://") ? e.coverImageUrl : ""} /></label>
+              {e.coverImageUrl?.startsWith("https://") && <input type="hidden" name="hadCoverUrl" value="1" />}
               <label>Brief for the team and the agents. Never shown to guests.<textarea name="brief" rows={3} maxLength={4000} defaultValue={e.brief ?? ""} /></label>
               <label>Address of the public page<span className="small faint"> /e/</span><input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={3} maxLength={60} defaultValue={e.slug} /></label>
               <div className="actions"><button type="submit" className="ghost">Save details</button><span className="small faint">Times are in {e.timezone}. Changing the address breaks links already sent to guests.</span></div>

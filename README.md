@@ -1,6 +1,6 @@
-# EventOS
+# Prolifics Events
 
-An AI-native event platform for B2B booths, field marketing and conferences.
+The Prolifics event platform for B2B booths, field marketing and conferences, AI-native.
 One instance serves one organisation, on one data model.
 
 ## Run it
@@ -54,6 +54,7 @@ curl -X POST localhost:3000/api/tools/event.create \
 - **Messaging:** messages to a segment of guests, now or at a set time; a confirmation on registration with your own note; reminders a day and an hour before; a feedback request afterwards. Every email carries an unsubscribe link and goes out as text and HTML. Email goes out over SMTP once `SMTP_URL` is set.
 - **Insights:** per event and across the programme: the funnel from list to lead, budget planned and actual, cost per attendee and per lead, pipeline entered by sales, return, and guest score.
 - **Agents:** Builder, Lead Intelligence, Analyst and Outreach run through the same tools as people; the Concierge answers guests on the public page. Outward-facing actions wait in the Inbox, where you can reword a draft before approving it. The Agents screen sets what each may do alone. A playbook in Settings gives every agent your organisation's rules.
+- **Banners:** each event shows a standard Prolifics picture with its name and date set on it, or a banner the organiser uploads when creating the event or in its Setup tab. Uploaded banners are kept in the database and served at `/banners/<event id>`.
 - **Several accounts at once:** each browser tab can be signed in as a different team member. "+ Another account" opens a new tab at `/t/<n>/signin`; signing in or out there leaves the other tabs alone.
 - **Team:** people with roles, password change, reset by an administrator or by an emailed link. Each role sees only its own screens. Activity is the full ledger.
 - **Privacy:** an administrator can download or erase everything held about one person (Settings).
@@ -76,7 +77,7 @@ It does nothing if the instance already has events.
 
 ## Design
 
-One stylesheet, `src/app/globals.css`, holds the whole design system. Colour says who is acting:
+One stylesheet, `src/app/globals.css`, holds the whole design system. The Prolifics wordmark and the standard event pictures are in `public/brand/`; the mark is drawn by `src/components/brand.tsx`. Colour says who is acting:
 iris for people, mint for agents, amber for anything waiting on a person's decision, rose for refusals.
 Type is Bricolage Grotesque for headings and Instrument Sans for text, both bundled, so nothing loads
 from an outside font service. The console is dark by design; there is no light theme yet.

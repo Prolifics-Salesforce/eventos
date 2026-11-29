@@ -19,7 +19,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const end = e.endsAt ?? new Date(e.startsAt.getTime() + 3600_000);
   const url = `${appUrl()}/e/${e.slug}`;
   const body = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//EventOS//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Prolifics Events//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     "BEGIN:VEVENT",
     `UID:${e.id}@eventos`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(e.startsAt)}`, `DTEND:${stamp(end)}`,
     line("SUMMARY", e.name),

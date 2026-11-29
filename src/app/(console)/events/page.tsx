@@ -4,7 +4,8 @@ import { getDb } from "@/db/client";
 import { event, registration } from "@/db/schema";
 import { createEventAction } from "@/app/actions";
 import { countdown } from "@/lib/describe";
-import { Poster, hueStyle } from "@/components/poster";
+import { Poster, hueStyle, HOUSE_BANNERS } from "@/components/poster";
+import { BannerPicker } from "@/components/banner-picker";
 import { DEFAULT_TIMEZONE, timeZones } from "@/lib/when";
 import { can, requirePrincipal } from "@/lib/session";
 import { Denied } from "@/components/denied";
@@ -37,6 +38,7 @@ export default async function Events({ searchParams }: { searchParams: Promise<{
             <label>Venue<input name="venue" placeholder="HICC, Hyderabad" /></label>
           </div>
           <label>What is this event for? Agents plan from this.<textarea name="brief" placeholder="Who should come, how many, and what a good result looks like." /></label>
+          <BannerPicker fallback={HOUSE_BANNERS[0]} />
           <div><button type="submit">Create draft</button></div>
         </form>
       </details>}

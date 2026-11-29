@@ -32,7 +32,7 @@ export function parseSlotPath(pathname: string): { slot: number; rest: string } 
 }
 
 /** Pages anyone can open, signed in or not. They are the same in every slot, so they are never put in one. */
-const SHARED = /^\/(e\/|my(\/|\?|#|$)|u\/|api\/|reset(\/|\?|#|$)|_next\/)/;
+const SHARED = /^\/(e\/|banners\/|brand\/|my(\/|\?|#|$)|u\/|api\/|reset(\/|\?|#|$)|_next\/)/;
 
 /** The address to use for an in-app path from a tab in `slot`. Leaves full URLs, shared pages and slotted paths alone. */
 export function slotPath(path: string, slot: number): string {

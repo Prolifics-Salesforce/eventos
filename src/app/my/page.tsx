@@ -10,6 +10,7 @@ import { formatWhen } from "@/lib/when";
 import { countdown } from "@/lib/describe";
 import { Poster, hueStyle } from "@/components/poster";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { Brand } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your events", robots: { index: false, follow: false } };
@@ -132,7 +133,7 @@ export default async function MyEvents({ searchParams }: { searchParams: Promise
   return (
     <div style={{ maxWidth: 860, margin: "0 auto", padding: "22px 16px 70px" }}>
       <div className="actions" style={{ justifyContent: "space-between", marginBottom: 26 }}>
-        <div className="actions"><span className="brand" style={{ padding: 0 }}>Event<i>OS</i></span><span className="pill registered">Attendee</span></div>
+        <div className="actions"><Brand /><span className="pill registered">Attendee</span></div>
         <div className="actions"><ThemeToggle /><form action={guestSignOutAction}><button type="submit" className="ghost">Sign out</button></form></div>
       </div>
 

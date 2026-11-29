@@ -14,6 +14,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { initials } from "@/lib/describe";
 import { can, requirePrincipal, roleLabel } from "@/lib/session";
 import type { Permission } from "@/platform/permissions";
+import { Brand } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +49,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
     <SlotProvider slot={slot}>
     <div className="shell">
       <nav className="rail" aria-label="Main">
-        <Link href="/today" className="brand">Event<i>OS</i></Link>
+        <Link href="/today" className="brand" title="Prolifics Events"><Brand /></Link>
         <RailNav items={NAV.map((n) => ({ href: n.href, label: n.label, icon: n.icon, count: n.href === "/inbox" ? waiting.n : 0 }))} />
         <div className="foot small">
           <Link href="/account">{principal.name}</Link>
