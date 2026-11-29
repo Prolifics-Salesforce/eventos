@@ -12,12 +12,12 @@ export function emailHtml(text: string, org = process.env.ORG_NAME ?? "Prolifics
   const [body, footer] = text.split("\n\n—\n");
   const linked = (s: string) => escape(s).replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}" style="color:${colour}">${url}</a>`);
   const paragraphs = body.split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${linked(p).replace(/\n/g, "<br>")}</p>`).join("");
-  return `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f4f3f8;font:16px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c1a2b">
+  return `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f2f6fb;font:16px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#101a33">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden">
 <tr><td style="background:${colour};color:#ffffff;padding:16px 28px;font-weight:700;font-size:17px">${escape(org)}</td></tr>
 <tr><td style="padding:28px">${paragraphs}</td></tr>
-${footer ? `<tr><td style="padding:0 28px 24px;font-size:13px;color:#77738c;border-top:1px solid #eceaf3"><p style="margin:16px 0 0">${linked(footer)}</p></td></tr>` : ""}
+${footer ? `<tr><td style="padding:0 28px 24px;font-size:13px;color:#6b778d;border-top:1px solid #e3eaf3"><p style="margin:16px 0 0">${linked(footer)}</p></td></tr>` : ""}
 </table></td></tr></table></body></html>`;
 }
 
