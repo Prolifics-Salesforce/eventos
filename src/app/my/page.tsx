@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, count, desc, eq, ilike, inArray, notInArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, notInArray, or } from "drizzle-orm";
 import QRCode from "qrcode";
 import { getDb } from "@/db/client";
 import { event, formField, registration, type EventKind } from "@/db/schema";
@@ -86,7 +86,7 @@ export default async function MyEvents({ searchParams }: { searchParams: Promise
 
   // Events open to anyone that this guest is not on the list for.
   const open = await db.select().from(event).where(and(
-    eq(event.status, "live"), mine.length ? notInArray(event.id, mine.map((x) => x.e.id)) : undefined, matches, kind ? eq(event.kind, kind) : undefined,
+    eq(event.status, "live"), isNull(event.unlistedAt), mine.length ? notInArray(event.id, mine.map((x) => x.e.id)) : undefined, matches, kind ? eq(event.kind, kind) : undefined,
   )).orderBy(asc(event.startsAt)).limit(60);
   const discover = open.filter((e) => !over(e));
   const ids = discover.map((e) => e.id);

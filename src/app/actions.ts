@@ -719,3 +719,31 @@ export async function apiKeyRevokeAction(form: FormData) {
   const principal = await requirePrincipal();
   return done("/settings", await invoke(await getDb(), principal, "apikey.revoke", { keyId: text(form, "keyId") }), "Key revoked");
 }
+
+/** "Sync with HubSpot" on the events list: one full sync now, both ways. */
+export async function syncHubSpotAction() {
+  const principal = await requirePrincipal();
+  if (!principal.permissions.has("integration.sync")) return go(`/events?notice=${encodeURIComponent("You cannot run the HubSpot sync.")}`);
+  const { syncWithHubSpot } = await import("@/platform/hubspot");
+  const result = await syncWithHubSpot(await getDb(), "button");
+  revalidatePath("/events");
+  if (result.skipped === "not_configured") return go(`/events?notice=${encodeURIComponent("HubSpot is not connected: HUBSPOT_SERVICE_KEY is not set.")}`);
+  if (result.skipped) return go(`/events?ok=${encodeURIComponent("A sync is already running. The list will catch up in a moment.")}`);
+  if (result.error) return go(`/events?notice=${encodeURIComponent(`The HubSpot sync failed: ${result.error}`)}`);
+  const parts = [[result.created, "new from HubSpot"], [result.updated, "updated from HubSpot"], [result.pushed, "sent to HubSpot"], [result.removed, "taken off the website"], [result.unlisted, "unlisted (removed in HubSpot)"]]
+    .filter(([n]) => Number(n) > 0).map(([n, what]) => `${n} ${what}`);
+  return go(`/events?ok=${encodeURIComponent(parts.length ? `Synced with HubSpot: ${parts.join(", ")}.` : "Synced with HubSpot. Everything was already in step.")}`);
+}
+
+/** Delete an event for good. The tick box is the confirmation; events with guests or leads are refused by the tool. */
+export async function deleteEventAction(form: FormData) {
+  const principal = await requirePrincipal();
+  const eventId = text(form, "eventId")!;
+  const back = returnTo(form, `/events/${eventId}`);
+  if (form.get("confirm") !== "on") return go(`${back}${back.includes("?") ? "&" : "?"}notice=${encodeURIComponent("Tick the box to confirm the deletion.")}`);
+  const result = await invoke<{ number: string }>(await getDb(), principal, "event.delete", { eventId, confirm: true });
+  if (result.status !== "ok") return done(back, result);
+  deliverSoon();
+  revalidatePath("/events");
+  return go(`/events?ok=${encodeURIComponent(`${result.output.number} is deleted.`)}`);
+}

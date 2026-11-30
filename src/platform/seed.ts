@@ -26,6 +26,7 @@ export async function createUser(
 export const SERVICE_ACCOUNTS = [
   { name: "Public site", kind: "service" as const, roles: ["public_site"] },
   { name: "System", kind: "service" as const, roles: ["system"] },
+  { name: "HubSpot", kind: "service" as const, roles: ["integration"] },
 ];
 
 /** Roles and service accounts every instance needs. Safe to run on every start. */
@@ -43,7 +44,7 @@ export async function ensurePlatform(db: Db): Promise<void> {
 
 const serviceIds = new Map<string, string>();
 /** The principal for a built-in service account, with permissions read fresh. */
-export async function servicePrincipal(db: Db, name: "Public site" | "System" | "Concierge"): Promise<Principal> {
+export async function servicePrincipal(db: Db, name: "Public site" | "System" | "Concierge" | "HubSpot"): Promise<Principal> {
   let id = serviceIds.get(name);
   if (!id) {
     const [row] = await db.select({ id: sysUser.id }).from(sysUser).where(and(eq(sysUser.name, name), eq(sysUser.kind, name === "Concierge" ? "agent" : "service")));

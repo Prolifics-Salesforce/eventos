@@ -9,12 +9,27 @@ import { agentsEnabled } from "@/agents/model";
 import { subscribe } from "@/platform/events";
 import { servicePrincipal } from "@/platform/seed";
 import { invoke } from "@/platform/tools";
+import { pushEvent, removeRow } from "@/platform/hubspot";
 import "@/tools";
 
 const holder = globalThis as unknown as { __eventosRules?: boolean };
 
 if (!holder.__eventosRules) {
   holder.__eventosRules = true;
+
+  /**
+   * Keep the HubSpot table in step after an event is saved: going live, details saved while live, closing,
+   * going back to draft, cancelling. Changes the sync itself made are not sent back. Never throws.
+   */
+  for (const name of ["event.updated", "event.status_changed", "event.cancelled"]) {
+    subscribe(name, async (db, e) => {
+      if (e.payload.via === "hubspot") return;
+      await pushEvent(db, String(e.payload.eventId));
+    });
+  }
+  subscribe("event.deleted", async (db, e) => {
+    if (e.payload.hubspotRowId) await removeRow(db, String(e.payload.hubspotRowId));
+  });
 
   /** Confirm every new registration by email, once. */
   subscribe("registration.created", async (db, e) => {

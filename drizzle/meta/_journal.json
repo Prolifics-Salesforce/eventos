@@ -57,6 +57,13 @@
       "when": 1795976152378,
       "tag": "0007_powerful_purifiers",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796008413436,
+      "tag": "0008_oval_sheva_callister",
+      "breakpoints": true
     }
   ]
 }

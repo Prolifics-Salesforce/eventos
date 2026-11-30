@@ -43,6 +43,12 @@ const VERBS: Record<string, (i: Input) => string> = {
   "webhook.remove": () => "disconnected another system",
   "playbook.set": () => "updated the playbook",
   "event.cancel": () => "cancelled an event",
+  "event.delete": () => "deleted an event",
+  "hubspot.record": (i) => (i.unlisted ? "unlisted an event whose row was removed in HubSpot" : i.rowId === null ? "took an event off the website" : "synced an event with HubSpot"),
+  "hubspot.import_row": (i) => `created ${q((i.fields as { name?: string } | undefined)?.name)} from the HubSpot table`,
+  "hubspot.apply_row": (i) => `updated ${q((i.fields as { name?: string } | undefined)?.name) || "an event"} from the HubSpot table`,
+  "hubspot.sync_report": (i) => i.error ? `could not sync with HubSpot: ${String(i.error).slice(0, 120)}`
+    : `synced with HubSpot${[[i.created, "new"], [i.updated, "updated"], [i.pushed, "sent"], [i.removed, "taken off the website"], [i.unlisted, "unlisted"]].filter(([n]) => Number(n) > 0).map(([n, w]) => `, ${n} ${w}`).join("") || ", nothing to change"}`,
   "session.update": () => "changed a session",
   "session.remove": () => "removed a session",
   "session.remove_speaker": () => "took a speaker off a session",

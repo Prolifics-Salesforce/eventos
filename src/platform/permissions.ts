@@ -10,6 +10,8 @@ export const PERMISSIONS = [
   "account.reset",
   /** A guest asking for, and using, the link to their own events. Held only by the public site. */
   "guest.portal",
+  /** Keeping events in step with the HubSpot "Happenings" table: running a sync, and writing what it found. */
+  "integration.sync",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -26,6 +28,8 @@ export const DEFAULT_ROLES: Record<string, Permission[]> = {
   desk: ["event.read", "contact.read", "checkin.write", "account.self"],
   /** The public registration page acts as this service account. */
   public_site: ["registration.write", "consent.write", "account.reset", "guest.portal"],
+  /** The HubSpot sync acts as this one: it creates and updates events from the HubSpot table. */
+  integration: ["event.read", "event.write", "event.publish", "integration.sync"],
   /** Built-in rules (confirmations, starting agent runs) act as this one. */
   system: ["message.send", "task.write", "agent.run"],
   agent_builder: ["event.read", "event.write", "event.publish", "session.write", "task.write", "note.write"],

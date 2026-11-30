@@ -9,12 +9,15 @@ import { BannerPicker } from "@/components/banner-picker";
 import { DEFAULT_TIMEZONE, timeZones } from "@/lib/when";
 import { can, requirePrincipal } from "@/lib/session";
 import { Denied } from "@/components/denied";
+import { after } from "next/server";
+import { hubspotEnabled, hubspotStatus, maybeSyncWithHubSpot } from "@/platform/hubspot";
+import { syncHubSpotAction } from "@/app/actions";
 
 
 const KIND = { booth: "Booth", field: "Field event", conference: "Conference" } as const;
 
-export default async function Events({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
-  const { notice } = await searchParams;
+export default async function Events({ searchParams }: { searchParams: Promise<{ notice?: string; ok?: string }> }) {
+  const { notice, ok } = await searchParams;
   const me = await requirePrincipal();
   if (!can(me, "event.read")) return <Denied title="Events" />;
   const db = await getDb();
@@ -23,10 +26,18 @@ export default async function Events({ searchParams }: { searchParams: Promise<{
       .leftJoin(registration, eq(registration.eventId, event.id)).groupBy(event.id).orderBy(asc(event.startsAt)),
     db.select({ eventId: registration.eventId, n: count() }).from(registration).where(and(isNotNull(registration.checkedInAt))).groupBy(registration.eventId),
   ]);
+  // Rows added or changed in HubSpot arrive on their own: a sync runs after this page is sent, at most once a minute.
+  const hubspot = hubspotEnabled();
+  if (hubspot) after(async () => { await maybeSyncWithHubSpot(db, "list").catch(() => undefined); });
+  const sync = hubspot ? await hubspotStatus(db) : null;
   return (
     <>
-      <div className="head"><div><h1>Events</h1><p className="muted">Booths, field events and conferences, in date order.</p></div></div>
+      <div className="head"><div><h1>Events</h1><p className="muted">Booths, field events and conferences, in date order.</p></div>
+        {hubspot && can(me, "integration.sync") && <form action={syncHubSpotAction}><button type="submit" className="ghost" title={sync?.lastSync ? `Last synced ${new Date(sync.lastSync).toLocaleString("en-IN", { timeZone: DEFAULT_TIMEZONE })}` : "Not synced yet"}>Sync with HubSpot</button></form>}
+      </div>
       {notice && <div className="notice">{notice}</div>}
+      {ok && <div className="notice good">{ok}</div>}
+      {sync?.lastError && can(me, "admin.manage") && <div className="notice">The HubSpot sync failed at {new Date(sync.lastError.at).toLocaleString("en-IN", { timeZone: DEFAULT_TIMEZONE })}: {sync.lastError.message} Saving events still works; the next sync tries again.</div>}
       {can(me, "event.write") && <details className="add" open={rows.length === 0}>
         <summary>+ New event</summary>
         <form action={createEventAction} className="stack">
@@ -48,10 +59,10 @@ export default async function Events({ searchParams }: { searchParams: Promise<{
             const inCount = checked.find((c) => c.eventId === e.id)?.n ?? 0;
             return (
               <Link key={e.id} href={`/events/${e.id}`} className="evcard" style={hueStyle(e.id)}>
-                <Poster event={e} size="wide"><span className={`pill ${e.status}`}>{e.status}</span></Poster>
+                <Poster event={e} size="wide"><span className={`pill ${e.status}`}>{e.unlistedAt ? "unlisted" : e.status}</span></Poster>
                 <div className="body">
                   <div className="title">{e.name}</div>
-                  <div className="small muted">{KIND[e.kind]}{e.venue ? ` · ${e.venue}` : ""}</div>
+                  <div className="small muted">{KIND[e.kind]}{e.venue ? ` · ${e.venue}` : ""}{e.origin === "hubspot" ? " · from HubSpot" : ""}</div>
                   <div className="meta">
                     <span className="small muted">{registrations} registered{inCount > 0 ? ` · ${inCount} in` : ""}</span>
                     <span className="small faint">{countdown(e.startsAt)}</span>

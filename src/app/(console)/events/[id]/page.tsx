@@ -7,7 +7,7 @@ import {
   addFieldAction, addGuestAction, addSessionAction, addSpeakerAction, addTaskAction, budgetItemAction, campaignAction, cancelRegistrationAction, captureLeadAction,
   checkInAction, cloneEventAction, importGuestsAction, leadValueAction, removeBudgetAction, removeFieldAction, runAgentAction, setStatusAction, taskStateAction, updateEventAction, updateLocaleAction,
   followUpAction, removeSessionAction, removeSpeakerAction, removeTemplateAction, setVipAction, updateSessionAction,
-  bulkGuestsAction, cancelEventAction, decideGuestAction, undoCheckInAction, unscheduleAction, updateDetailsAction, updateEmailsAction, updateGuestAction,
+  bulkGuestsAction, cancelEventAction, deleteEventAction, decideGuestAction, undoCheckInAction, unscheduleAction, updateDetailsAction, updateEmailsAction, updateGuestAction,
 } from "@/app/actions";
 import { ago, countdown } from "@/lib/describe";
 import { eventInsights, money } from "@/lib/insights";
@@ -17,6 +17,7 @@ import { Denied } from "@/components/denied";
 import { here as inSlot } from "@/lib/slot-server";
 import { Poster, hueStyle, defaultBanner } from "@/components/poster";
 import { BannerPicker } from "@/components/banner-picker";
+import { hubspotEnabled } from "@/platform/hubspot";
 
 
 const NEXT_STATUS: Record<EventStatus, { status: EventStatus; label: string }[]> = {
@@ -130,7 +131,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
         <div className="grow">
           <h1>{e.name}</h1>
           <p className="muted">
-            <span className={`pill ${e.status}`}>{e.status}</span>{" "}
+            <span className={`pill ${e.status}`}>{e.status}</span>{" "}{e.unlistedAt && <><span className="pill">unlisted</span>{" "}</>}
             {KIND[e.kind]}, {formatWhen(e.startsAt, e.timezone)}{e.venue ? `, ${e.venue}` : ""} ({countdown(e.startsAt)})
           </p>
         </div>
@@ -645,6 +646,25 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                   <label>A note for guests (optional)<textarea name="message" rows={3} maxLength={2000} placeholder="What happens next, for example a new date or who to contact." /></label>
                   <label className="check"><input type="checkbox" name="confirm" required /> Call the event off, shut registration and email everyone invited, registered or waiting.</label>
                   <div><button type="submit" className="ghost">Cancel the event</button></div>
+                </form>
+              </details>
+            )}
+            {hubspotEnabled() && (
+              <div className="notice quiet" style={{ marginTop: 18 }}>
+                <b>Prolifics website (HubSpot)</b><br />
+                {e.unlistedAt ? "This event's row was removed in HubSpot, so it is unlisted: it is off the website and out of Discover. Its guests and leads are kept."
+                  : e.hubspotRowId ? `On the website${e.hubspotSyncedAt ? `, last in step ${formatWhen(e.hubspotSyncedAt, e.timezone)}` : ""}.${e.origin === "hubspot" ? " It was first created in HubSpot." : ""}`
+                  : e.status === "live" || e.status === "closed" ? "Not on the website yet. It is sent with the next sync." : "Only live and closed events are sent to the website."}
+              </div>
+            )}
+            {can(me, "event.write") && (
+              <details className="add" style={{ marginTop: 18 }}>
+                <summary>Delete this event</summary>
+                <form action={deleteEventAction} className="stack">
+                  {hidden}
+                  <p className="small muted" style={{ margin: 0 }}>Only an event with no guests and no leads can be deleted. Otherwise cancel it, so they are kept and told.</p>
+                  <label className="check"><input type="checkbox" name="confirm" required /> Delete {e.number} for good. This cannot be undone.</label>
+                  <div><button type="submit" className="ghost">Delete the event</button></div>
                 </form>
               </details>
             )}

@@ -11,6 +11,7 @@ import { drainEvents } from "./events";
 import { acquireLease, releaseLease, sweepLimits } from "./limits";
 import { drainOutbox } from "./outbox";
 import { runSchedules } from "./schedules";
+import { maybeSyncWithHubSpot } from "./hubspot";
 
 const LEASE = "tick";
 /** Longer than the route may run, so a pass that is killed frees the lease soon after. */
@@ -52,6 +53,7 @@ export async function tick(db: Db, budgetMs = 240_000): Promise<TickResult> {
     await failStaleRuns(db, new Date());
     await deliver();
     await runSchedules(db);
+    await maybeSyncWithHubSpot(db, "cron");
     while (left() > budgetMs / 2 && (await runNextAgentRun(db))) runs++;
     await deliver();
     await sweepLimits(db);

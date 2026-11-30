@@ -361,6 +361,26 @@ export const budgetRemoveItem = defineTool({
   },
 });
 
+export const eventDelete = defineTool({
+  name: "event.delete",
+  description: "Delete an event for good, with its sessions, questions and budget. Refused while it has any guests or leads: cancel it instead, so they are kept and told.",
+  permission: "event.write",
+  risk: "destructive",
+  input: z.object({ eventId: z.uuid(), confirm: z.literal(true).describe("Must be true: deleting cannot be undone") }),
+  async handler(ctx, { eventId }) {
+    const [row] = await ctx.db.select().from(event).where(eq(event.id, eventId));
+    if (!row) throw new ToolError("not_found", "No such event");
+    const [[guests], [leads]] = await Promise.all([
+      ctx.db.select({ n: count() }).from(registration).where(eq(registration.eventId, eventId)),
+      ctx.db.select({ n: count() }).from(lead).where(eq(lead.eventId, eventId)),
+    ]);
+    if (guests.n + leads.n > 0) throw new ToolError("has_people", `This event has ${guests.n} guest(s) and ${leads.n} lead(s). Cancel it instead, so they are kept and told.`);
+    await ctx.db.delete(event).where(eq(event.id, eventId));
+    await ctx.emit("event.deleted", { eventId, number: row.number, name: row.name, hubspotRowId: row.hubspotRowId });
+    return { deleted: true, number: row.number };
+  },
+});
+
 export const eventCancel = defineTool({
   name: "event.cancel",
   description: "Call an event off. Registration shuts, the public page says it is cancelled, and everyone invited, registered or waiting is emailed once. An optional note from the organisers is added to the email.",

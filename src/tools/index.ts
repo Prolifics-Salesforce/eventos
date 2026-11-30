@@ -6,3 +6,4 @@ import "./tasks";
 import "./admin";
 import "./privacy";
 import "./portal";
+import "./hubspot";

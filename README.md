@@ -55,6 +55,7 @@ curl -X POST localhost:3000/api/tools/event.create \
 - **Insights:** per event and across the programme: the funnel from list to lead, budget planned and actual, cost per attendee and per lead, pipeline entered by sales, return, and guest score.
 - **Agents:** Builder, Lead Intelligence, Analyst and Outreach run through the same tools as people; the Concierge answers guests on the public page. Outward-facing actions wait in the Inbox, where you can reword a draft before approving it. The Agents screen sets what each may do alone. A playbook in Settings gives every agent your organisation's rules.
 - **Banners:** each event shows a standard Prolifics picture with its name and date set on it, or a banner the organiser uploads when creating the event or in its Setup tab. Uploaded banners are kept in the database and served at `/banners/<event id>`.
+- **Prolifics website (HubSpot):** live and closed events are written to the HubDB table "Happenings" and the table is published; rows added or changed in HubSpot become or update events (on the events list at most once a minute, with "Sync with HubSpot", and by the cron). An event whose row is removed in HubSpot is unlisted, never deleted. Settings shows the table's columns and the last failure.
 - **Several accounts at once:** each browser tab can be signed in as a different team member. My account offers "Sign in as someone else in a new tab", which opens `/t/<n>/signin`; signing in or out there leaves the other tabs alone.
 - **Team:** people with roles, password change, reset by an administrator or by an emailed link. Each role sees only its own screens. Activity is the full ledger.
 - **Privacy:** an administrator can download or erase everything held about one person (Settings).
@@ -93,6 +94,8 @@ password reset and guest sign-in screens share one frame (`src/components/auth-s
 | `APP_URL` | The public address, used in links inside emails |
 | `ORG_NAME`, `BRAND_COLOR` | The name and colour at the top of every email |
 | `APP_TIMEZONE`, `APP_CURRENCY` | What new events start with. Default `Asia/Kolkata` and `INR`; each event can be changed in its Setup tab |
+| `HUBSPOT_SERVICE_KEY` | Keeps events in step with the HubSpot HubDB table the Prolifics website reads (server-side only). Without it, no sync runs |
+| `HUBSPOT_TABLE_ID` | The HubDB table. Default `608654438` ("Happenings") |
 | `DATABASE_URL` | A real Postgres. Without it, an embedded database in `./.data` is used |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The first administrator, created by `npm run db:seed` |
 

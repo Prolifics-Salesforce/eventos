@@ -240,6 +240,7 @@ export const contact = pgTable("contact", {
 export type EventKind = "booth" | "field" | "conference";
 /** cancelled: called off. The public page says so and registration is shut; reached only through event.cancel, which tells the guests. */
 export type EventStatus = "draft" | "live" | "closed" | "archived" | "cancelled";
+export type EventOrigin = "events" | "hubspot";
 
 export const event = pgTable("event", {
   ...record(),
@@ -277,6 +278,14 @@ export const event = pgTable("event", {
   feedbackEmail: boolean("feedback_email").notNull().default(false),
   /** Where to join online, for an online or hybrid event. Shown only to guests holding a place. */
   onlineUrl: text("online_url"),
+  /** Where the event was first created: here, or as a row in the HubSpot "Happenings" table. */
+  origin: text("origin").$type<EventOrigin>().notNull().default("events"),
+  /** The id of this event's row in the HubSpot table, while it has one. */
+  hubspotRowId: text("hubspot_row_id"),
+  /** The row's updatedAt (HubSpot's clock) at the last push or pull. A row not newer than this has nothing new. */
+  hubspotSyncedAt: ts("hubspot_synced_at"),
+  /** Set when the event's row was removed in HubSpot. Kept with its guests and leads, but no longer listed or pushed. */
+  unlistedAt: ts("unlisted_at"),
 });
 
 /**
