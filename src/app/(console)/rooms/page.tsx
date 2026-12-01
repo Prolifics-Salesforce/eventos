@@ -19,9 +19,8 @@ export default async function Rooms({ searchParams }: { searchParams: Promise<{ 
   const db = await getDb();
   const mine = await db.select({ eventId: eventMember.eventId }).from(eventMember).where(eq(eventMember.userId, me.id));
   const since = new Date(Date.now() - 2 * 86_400_000);
-  const scope = manages
-    ? or(eq(event.origin, "outside"), inArray(event.id, sql`(select event_id from event_member)`))
-    : mine.length ? inArray(event.id, mine.map((m) => m.eventId)) : sql`false`;
+  // Team rooms exist only for outside events: those someone else hosts and we send people to.
+  const scope = and(eq(event.origin, "outside"), manages ? undefined : mine.length ? inArray(event.id, mine.map((m) => m.eventId)) : sql`false`);
   const timing = past ? sql`${event.startsAt} < ${since}` : or(gte(event.startsAt, since), gte(event.endsAt, since), sql`${event.startsAt} is null`);
   const events = await db.select().from(event).where(and(scope, timing)).orderBy(past ? desc(event.startsAt) : asc(event.startsAt)).limit(60);
   const ids = events.map((e) => e.id);
@@ -39,7 +38,7 @@ export default async function Rooms({ searchParams }: { searchParams: Promise<{ 
         <div>
           <h1>Team rooms</h1>
           <p className="muted">{manages
-            ? "Events your people are going to, ours or someone else's. Each has a room with the plan, the budget, a group chat and calls, open only to the team going."
+            ? "Events hosted by someone else that your people are going to. Each has a room with the plan, the budget, a group chat and calls, open only to the team going."
             : "The events you have been sent to. Each room has the plan, the chat and calls, and where you add your expenses."}</p>
         </div>
         <div className="actions">
@@ -70,7 +69,7 @@ export default async function Rooms({ searchParams }: { searchParams: Promise<{ 
       )}
 
       {events.length === 0 ? (
-        <div className="empty">{past ? "No past events yet." : manages ? "No team is going anywhere yet. Add an outside event above, or send a team to one of your own events from its room." : "You have not been sent to an event yet. When someone adds you to a team, the room appears here."}</div>
+        <div className="empty">{past ? "No past events yet." : manages ? "No team is going anywhere yet. Add an outside event above, then choose who goes." : "You have not been sent to an event yet. When someone adds you to a team, the room appears here."}</div>
       ) : (
         <div className="room-cards">
           {events.map((e) => {
@@ -85,7 +84,7 @@ export default async function Rooms({ searchParams }: { searchParams: Promise<{ 
                   <span className="small muted">{e.hostName ? `${e.hostName} · ` : ""}{formatWhen(e.startsAt, e.timezone)}{e.venue ? ` · ${e.venue}` : ""}</span>
                   <span className="tags">
                     <span className="pill">{countdown(e.startsAt)}</span>
-                    {e.origin === "outside" ? <span className="pill outside">outside event</span> : <span className="pill">our event</span>}
+                    <span className="pill outside">outside event</span>
                     {team.some((t) => t.userId === me.id) && <span className="pill live">you're going</span>}
                   </span>
                 </span>

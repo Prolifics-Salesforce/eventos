@@ -1208,3 +1208,10 @@ a.ev-kpi:hover { text-decoration: none; transform: translateY(-2px); border-colo
 /* the standard pictures carry a logo in their top-left corner: keep that corner clear */
 .eh-topline { justify-content: flex-end; align-items: center; }
 .pv-veil { background: linear-gradient(180deg, rgba(5, 8, 26, 0.92) 0%, rgba(5, 8, 26, 0) 26%), linear-gradient(105deg, rgba(5, 8, 26, 0.95) 0%, rgba(9, 16, 48, 0.88) 42%, rgba(10, 30, 80, 0.55) 100%), linear-gradient(180deg, transparent 60%, rgba(5, 8, 26, 0.9) 100%); }
+
+/* notes: a box of fixed height that scrolls, so a long report never takes over the page */
+.notes-box { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; padding: 16px 18px 4px; border-radius: 18px; background: var(--deck); border: 1px solid var(--rule-soft); scrollbar-width: thin; }
+.notes-box .empty { border: 0; padding: 18px 0 26px; } .notes-box .note:last-child { margin-bottom: 12px; }
+/* the cover shows the picture from its top-left corner, where the standard pictures carry the logo, and never crops it */
+.eh-cover > img { object-position: left top; transform-origin: left top; } .eh-cover:hover > img { transform: scale(1.03); }
+.eh-shade { background: linear-gradient(180deg, rgba(6, 10, 30, 0.10) 0%, rgba(6, 10, 30, 0.05) 40%, rgba(6, 10, 30, 0.88) 100%); }

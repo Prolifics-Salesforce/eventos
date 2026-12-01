@@ -183,7 +183,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             <form key={n.status} action={setStatusAction}>{hidden}<input type="hidden" name="status" value={n.status} /><button type="submit" className="primary eh-main">{n.label}</button></form>
           ))}
           <div className="eh-quick">
-            {(can(me, "team.manage") || inTeam) && <Link href={`/rooms/${e.id}`}><svg viewBox="0 0 20 20" aria-hidden><path d="M3.500 5.500a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.500 3v-3a2 2 0 0 1-2-2z" /></svg>Team room</Link>}
+            {outside && (can(me, "team.manage") || inTeam) && <Link href={`/rooms/${e.id}`}><svg viewBox="0 0 20 20" aria-hidden><path d="M3.500 5.500a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.500 3v-3a2 2 0 0 1-2-2z" /></svg>Team room</Link>}
             {can(me, "checkin.write") && !outside && <Link href={`/events/${e.id}/desk`}><svg viewBox="0 0 20 20" aria-hidden><path d="M4 4h4v4H4zM12 4h4v4h-4zM4 12h4v4H4zM12 12h1.500v1.500H12zM14.500 14.500H16V16h-1.500zM12 15.500h1M15.500 12h.5" /></svg>Door desk</Link>}
             {can(me, "lead.write") && <Link href={`/events/${e.id}/capture`}><svg viewBox="0 0 20 20" aria-hidden><circle cx="8" cy="7" r="3" /><path d="M2.500 16.500c.5-3 2.600-4.500 5.500-4.500 1.200 0 2.300.3 3.200.8M15 11v5M12.500 13.500h5" /></svg>Capture a lead</Link>}
             {outside && e.sourceUrl && <a href={e.sourceUrl} target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 20 20" aria-hidden><path d="M8 5H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3M11 4h5v5M16 4l-7 7" /></svg>Its own page</a>}
@@ -237,10 +237,12 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                 <p className="small faint" style={{ margin: 0 }}>Agents work in the background and record every step. Anything they want to send outside the team waits for your approval.</p>
               </form></>}
               {e.brief && <><h2 style={{ marginTop: can(me, "agent.run") ? 30 : 0 }}>Brief</h2><p className="muted" style={{ margin: 0 }}>{e.brief}</p></>}
-              <h2 style={{ marginTop: 30 }}>Notes</h2>
+              <h2 style={{ marginTop: 30 }}>Notes <small>{notes.length ? `${notes.length}, newest first` : ""}</small></h2>
+              <div className="notes-box">
               {notes.length === 0 ? <div className="empty">No notes yet. Agents leave their plans and briefs here.</div> : notes.map(({ n, author, kind }) => (
                 <div className={`note ${kind === "agent" ? "agent" : ""}`} key={n.id}><div className="small"><span className={`who ${kind}`}>{author ?? "Someone"}</span> <span className="faint">{ago(n.at)}</span></div>{n.body}</div>
               ))}
+              </div>
             </section>
             <section className="section">
               <h2>To-dos <small>{open.length} open</small></h2>

@@ -23,6 +23,9 @@ export type RoomAccess = "manager" | "member" | null;
 
 /** Whether someone may enter an event's room: as one who manages teams, as one of the team, or not at all. */
 export async function roomAccess(db: Db, principal: Principal, eventId: string): Promise<RoomAccess> {
+  // Only outside events have a room.
+  const [target] = await db.select({ origin: event.origin }).from(event).where(eq(event.id, eventId));
+  if (!target || target.origin !== "outside") return null;
   if (principal.permissions.has("team.manage")) return "manager";
   if (!principal.permissions.has("team.join")) return null;
   const [row] = await db.select({ role: eventMember.role }).from(eventMember).where(and(eq(eventMember.eventId, eventId), eq(eventMember.userId, principal.id)));
@@ -101,10 +104,12 @@ export const teamAdd = defineTool({
   }),
   async handler(ctx, { eventId, userId, role, duty }) {
     const [[target], person] = await Promise.all([
-      ctx.db.select({ id: event.id, name: event.name }).from(event).where(eq(event.id, eventId)),
+      ctx.db.select({ id: event.id, name: event.name, origin: event.origin }).from(event).where(eq(event.id, eventId)),
       loadPrincipal(ctx.db, userId),
     ]);
     if (!target) throw new ToolError("not_found", "No such event");
+    // A team room is for an event someone else hosts and we travel to. Our own events are run from the event page.
+    if (target.origin !== "outside") throw new ToolError("not_outside", "Teams are sent to outside events only. This is one of our own events, which is run from its event page.");
     if (!person || person.kind !== "human") throw new ToolError("not_found", "No such person on the team");
     if (!person.permissions.has("team.join")) throw new ToolError("cannot_join", `${person.name} is a viewer and cannot be sent to events`);
     const [existing] = await ctx.db.select({ role: eventMember.role }).from(eventMember).where(and(eq(eventMember.eventId, eventId), eq(eventMember.userId, userId)));

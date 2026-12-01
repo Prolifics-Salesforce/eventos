@@ -37,7 +37,7 @@ export default async function Today() {
   // Events I have been sent to, from yesterday on, and (for admins) what the Scout found that nobody has looked at.
   const [going, [{ n: finds }]] = await Promise.all([
     db.select({ e: event, duty: eventMember.duty }).from(eventMember).innerJoin(event, eq(event.id, eventMember.eventId))
-      .where(and(eq(eventMember.userId, me.id), gte(event.startsAt, new Date(now - 86_400_000)))).orderBy(asc(event.startsAt)).limit(4),
+      .where(and(eq(eventMember.userId, me.id), eq(event.origin, "outside"), gte(event.startsAt, new Date(now - 86_400_000)))).orderBy(asc(event.startsAt)).limit(4),
     can(me, "scout.review") ? db.select({ n: count() }).from(discovery).where(and(eq(discovery.status, "new"), gte(discovery.startsOn, new Date(now).toISOString().slice(0, 10)))) : [{ n: 0 }],
   ]);
   // Fold repeats ("System sent a confirmation" twelve times) into one line with a count.
