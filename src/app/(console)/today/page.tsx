@@ -1,7 +1,7 @@
 import Link from "@/components/slot";
-import { and, asc, count, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, ne, notInArray } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { event, registration, sysAudit, sysUser, task } from "@/db/schema";
+import { discovery, event, eventMember, registration, sysAudit, sysUser, task } from "@/db/schema";
 import { Intent } from "@/components/intent";
 import { taskStateAction } from "@/app/actions";
 import { formatWhen } from "@/lib/when";
@@ -33,6 +33,12 @@ export default async function Today() {
   const mine = await db.select({ t: task, eventName: event.name }).from(task).leftJoin(event, eq(event.id, task.eventId))
     .where(and(eq(task.taskType, "task"), eq(task.assignedTo, me.id), notInArray(task.state, ["done", "cancelled"]))).orderBy(asc(task.dueAt)).limit(12);
   const now = Date.now();
+  // Events I have been sent to, from yesterday on, and (for admins) what the Scout found that nobody has looked at.
+  const [going, [{ n: finds }]] = await Promise.all([
+    db.select({ e: event, duty: eventMember.duty }).from(eventMember).innerJoin(event, eq(event.id, eventMember.eventId))
+      .where(and(eq(eventMember.userId, me.id), gte(event.startsAt, new Date(now - 86_400_000)))).orderBy(asc(event.startsAt)).limit(4),
+    can(me, "scout.review") ? db.select({ n: count() }).from(discovery).where(and(eq(discovery.status, "new"), gte(discovery.startsOn, new Date(now).toISOString().slice(0, 10)))) : [{ n: 0 }],
+  ]);
   // Fold repeats ("System sent a confirmation" twelve times) into one line with a count.
   const feed: { key: number; kind: string; name: string; text: string; at: Date; times: number }[] = [];
   for (const { a, name } of ledger) {
@@ -80,6 +86,26 @@ export default async function Today() {
         </div>
         {can(me, "event.write") && <Link className="button primary" href="/events">New event</Link>}
       </div>
+
+      {finds > 0 && <Link href="/scout" className="notice quiet" style={{ display: "block" }}>The Scout found <b>{finds} {finds === 1 ? "event" : "events"}</b> worth a look, each with where it read about it. Review them</Link>}
+
+      {going.length > 0 && (
+        <section className="section">
+          <h2>You're going <small>your team rooms</small></h2>
+          <div className="upnext">
+            {going.map(({ e, duty }) => (
+              <Link key={e.id} href={`/rooms/${e.id}`} className="upcard">
+                <span className="date"><small>{tile(e.startsAt!, { month: "short" })}</small><b>{tile(e.startsAt!, { day: "numeric" })}</b></span>
+                <span className="what">
+                  <b>{e.name}</b>
+                  <span>{countdown(e.startsAt, now)}{duty ? ` · ${duty}` : ""}</span>
+                  <span className="tags">{e.origin === "outside" ? <span className="pill outside">outside event</span> : <span className="pill">our event</span>}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {dated.length > 0 && (
         <section className="section">

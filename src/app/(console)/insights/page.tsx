@@ -14,7 +14,7 @@ export default async function Portfolio() {
   const figures = await insightsFor(db, events);
   const rows = events.map((e) => ({ e, i: figures.get(e.id)! }));
   const sum = (f: (r: (typeof rows)[number]) => number) => rows.reduce((t, r) => t + f(r), 0);
-  const cost = sum((r) => r.i.money.actual ?? r.i.money.planned);
+  const cost = sum((r) => r.i.money.cost);
   const pipeline = sum((r) => r.i.money.pipeline);
   const registered = sum((r) => r.i.funnel.registered), attended = sum((r) => r.i.funnel.attended), leads = sum((r) => r.i.leads.total);
   const currency = rows[0]?.i.currency ?? DEFAULT_CURRENCY;
@@ -38,7 +38,7 @@ export default async function Portfolio() {
               <td className="num">{i.funnel.registered}{i.targets.registrations ? <span className="sub">target {i.targets.registrations}</span> : null}</td>
               <td className="num">{i.showRate != null ? `${i.showRate}%` : "–"}</td>
               <td className="num">{i.leads.total}{i.leads.hot ? <span className="sub">{i.leads.hot} hot</span> : null}</td>
-              <td className="num">{money(i.money.actual ?? (i.money.planned || null), i.currency)}{i.money.actual == null && i.money.planned ? <span className="sub">planned</span> : null}</td>
+              <td className="num">{money(i.money.cost || null, i.currency)}{i.money.actual == null && i.money.planned ? <span className="sub">planned</span> : null}{i.money.expenses ? <span className="sub">incl. team expenses</span> : null}</td>
               <td className="num">{money(i.money.costPerLead, i.currency)}</td>
               <td className="num">{i.money.pipeline ? money(i.money.pipeline, i.currency) : "–"}</td>
               <td className="num">{i.money.pipelinePerUnitSpent != null ? `${i.money.pipelinePerUnitSpent}×` : "–"}</td>

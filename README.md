@@ -56,6 +56,8 @@ curl -X POST localhost:3000/api/tools/event.create \
 - **Agents:** Builder, Lead Intelligence, Analyst and Outreach run through the same tools as people; the Concierge answers guests on the public page. Outward-facing actions wait in the Inbox, where you can reword a draft before approving it. The Agents screen sets what each may do alone. A playbook in Settings gives every agent your organisation's rules.
 - **Banners:** each event shows a standard Prolifics picture with its name and date set on it, or a banner the organiser uploads when creating the event or in its Setup tab. Uploaded banners are kept in the database and served at `/banners/<event id>`.
 - **Prolifics website (HubSpot):** live and closed events are written to the HubDB table "Happenings" and the table is published; rows added or changed in HubSpot become or update events (on the events list at most once a minute, with "Sync with HubSpot", and by the cron). An event whose row is removed in HubSpot is unlisted, never deleted. Settings shows the table's columns and the last failure.
+- **Outside events and team rooms:** an organiser or admin can add an event someone else is putting on (a ministry, an industry body, a partner) and send people to it, or send a team to one of our own events. Anyone but a viewer can be sent; each person is emailed a link. The event's room, open only to the team and to those who manage teams, holds the plan door to door, the ground rules, the team budget with every expense (people add their own; admins see all), the people the team met (logged as leads, so scoring, follow-up and Insights work as at our own events), a group chat, and voice and video calls. Team expenses count in the event's cost everywhere in Insights. Outside events never get a registration page and never go to the website.
+- **Scout (research agent):** every morning at 6:00 India time, and when an admin presses Search now, the Scout searches the web through Claude for upcoming events in India worth attending and records each with every source it read (official page, news, social posts, listings) and a quote from each. Only admins see the finds; "Add this event" turns one into an outside event with a room. What it looks for, and where, is set on the Scout screen.
 - **Several accounts at once:** each browser tab can be signed in as a different team member. My account offers "Sign in as someone else in a new tab", which opens `/t/<n>/signin`; signing in or out there leaves the other tabs alone.
 - **Team:** people with roles, password change, reset by an administrator or by an emailed link. Each role sees only its own screens. Activity is the full ledger.
 - **Privacy:** an administrator can download or erase everything held about one person (Settings).
@@ -89,7 +91,9 @@ password reset and guest sign-in screens share one frame (`src/components/auth-s
 
 | Setting | What it does |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Switches the agents on. Without it everything else still works |
+| `ANTHROPIC_API_KEY` | Switches the agents and the Scout on. Without it everything else still works |
+| `SCOUT_MODEL` | The model the Scout searches with. Default `claude-opus-5-5` |
+| `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | A TURN relay for team-room calls, for networks that block direct connections. Without it, calls use public STUN, which works on most networks |
 | `SMTP_URL`, `MAIL_FROM` | Sends real email. Without them, emails print in the server log |
 | `APP_URL` | The public address, used in links inside emails |
 | `ORG_NAME`, `BRAND_COLOR` | The name and colour at the top of every email |

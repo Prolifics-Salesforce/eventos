@@ -300,7 +300,8 @@ async function noteFailure(db: Db, message: string): Promise<void> {
 
 // ───────────────────────────── push
 
-const isListed = (e: EventRow) => (e.status === "live" || e.status === "closed") && !e.unlistedAt;
+/** Outside events are the team's own notes about someone else's event, never put on the website. */
+const isListed = (e: EventRow) => (e.status === "live" || e.status === "closed") && !e.unlistedAt && e.origin !== "outside";
 
 async function record(db: Db, eventId: string, change: { rowId?: string | null; syncedAt?: Date | null; unlisted?: boolean }): Promise<void> {
   const hubspot = await servicePrincipal(db, "HubSpot");

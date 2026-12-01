@@ -26,7 +26,7 @@ export default async function PublicEvent({ params, searchParams }: { params: Pr
   const db = await getDb();
   const [e] = await db.select().from(event).where(eq(event.slug, slug));
   // A draft or archived event does not exist as far as the public is concerned.
-  if (!e || e.status === "draft" || e.status === "archived") notFound();
+  if (!e || e.status === "draft" || e.status === "archived" || e.origin === "outside") notFound();
   const fields = await db.select().from(formField).where(and(eq(formField.eventId, e.id), eq(formField.purpose, "registration")));
   const sessions = await db.select().from(eventSession).where(eq(eventSession.eventId, e.id)).orderBy(asc(eventSession.startsAt));
   const speakers = sessions.length ? await db.select({ sessionId: sessionSpeaker.sessionId, c: contact }).from(sessionSpeaker).innerJoin(contact, eq(contact.id, sessionSpeaker.contactId)).where(inArray(sessionSpeaker.sessionId, sessions.map((x) => x.id))) : [];

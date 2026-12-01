@@ -19,7 +19,8 @@ export const dynamic = "force-dynamic";
 
 /** Each screen and the permission a person needs to be shown it. The screen itself checks again. */
 const SCREENS: { href: string; label: string; icon: string; needs: Permission }[] = [
-  { href: "/today", label: "Today", icon: "today", needs: "event.read" }, { href: "/events", label: "Events", icon: "events", needs: "event.read" }, { href: "/inbox", label: "Inbox", icon: "inbox", needs: "approval.decide" },
+  { href: "/today", label: "Today", icon: "today", needs: "event.read" }, { href: "/events", label: "Events", icon: "events", needs: "event.read" },
+  { href: "/rooms", label: "Team rooms", icon: "rooms", needs: "team.join" }, { href: "/scout", label: "Scout", icon: "scout", needs: "scout.review" }, { href: "/inbox", label: "Inbox", icon: "inbox", needs: "approval.decide" },
   { href: "/insights", label: "Insights", icon: "insights", needs: "insights.read" }, { href: "/runs", label: "Agent runs", icon: "runs", needs: "agent.run" }, { href: "/agents", label: "Agents", icon: "agents", needs: "admin.manage" },
   { href: "/team", label: "Team", icon: "team", needs: "admin.manage" }, { href: "/activity", label: "Activity", icon: "activity", needs: "audit.read" }, { href: "/settings", label: "Settings", icon: "settings", needs: "admin.manage" },
 ];

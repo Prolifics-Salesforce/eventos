@@ -1,0 +1,172 @@
+/** Outside events, the team sent to them, its room (chat, plan, expenses), and the Scout agent's finds. */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { openDb, type Db } from "@/db/client";
+import { discovery, event, eventMember, roomMessage, sysOutbox } from "@/db/schema";
+import { runScout, setScoutModel, type ScoutModel } from "@/agents/scout";
+import { eventInsights } from "@/lib/insights";
+import { loadPrincipal, type Principal } from "@/platform/principal";
+import { createUser, ensurePlatform, servicePrincipal } from "@/platform/seed";
+import { invoke } from "@/platform/tools";
+import { roomAccess } from "@/tools/rooms";
+import "@/rules";
+
+let db: Db;
+let admin: Principal, organiser: Principal, sales: Principal, desk: Principal, viewer: Principal, otherSales: Principal;
+let eventId: string;
+
+const person = async (name: string, role: string) =>
+  (await loadPrincipal(db, await createUser(db, { name, kind: "human", email: `${name.toLowerCase()}@rooms.test`, roles: [role] })))!;
+
+beforeAll(async () => {
+  db = await openDb();
+  await ensurePlatform(db);
+  admin = await person("Ada", "admin");
+  organiser = await person("Omar", "organiser");
+  sales = await person("Sita", "sales");
+  desk = await person("Dev", "desk");
+  viewer = await person("Vera", "viewer");
+  otherSales = await person("Sam", "sales");
+});
+afterAll(() => setScoutModel(undefined as never));
+
+describe("outside events", () => {
+  it("an organiser adds an event hosted by someone else; it is live, outside, and has a room", async () => {
+    const r = await invoke<{ id: string }>(db, organiser, "outside.create", {
+      name: "India AI Impact Summit", hostName: "Ministry of Electronics and IT", startsAt: "2027-02-16T09:30:00+05:30",
+      venue: "Bharat Mandapam, New Delhi", sourceUrl: "https://example.gov.in/summit", teamBudget: 200000,
+    });
+    expect(r.status).toBe("ok");
+    eventId = (r as { output: { id: string } }).output.id;
+    const [e] = await db.select().from(event).where(eq(event.id, eventId));
+    expect(e).toMatchObject({ origin: "outside", status: "live", hostName: "Ministry of Electronics and IT", teamBudget: 200000 });
+  });
+
+  it("a sales person cannot add one; viewers and sales cannot manage teams", async () => {
+    const r = await invoke(db, sales, "outside.create", { name: "Nope", startsAt: "2027-02-16T09:30:00+05:30" });
+    expect(r.status).toBe("denied");
+    expect((await invoke(db, sales, "team.add_member", { eventId, userId: sales.id })).status).toBe("denied");
+  });
+});
+
+describe("the team", () => {
+  it("sends people, but not viewers; each one added is told by email and in the chat", async () => {
+    expect((await invoke(db, admin, "team.add_member", { eventId, userId: sales.id, role: "lead", duty: "Meet the CIOs" })).status).toBe("ok");
+    expect((await invoke(db, admin, "team.add_member", { eventId, userId: desk.id })).status).toBe("ok");
+    const refused = await invoke(db, admin, "team.add_member", { eventId, userId: viewer.id });
+    expect(refused).toMatchObject({ status: "error", code: "cannot_join" });
+    const mail = await db.select().from(sysOutbox).where(and(eq(sysOutbox.eventId, eventId), eq(sysOutbox.recipient, "sita@rooms.test")));
+    expect(mail).toHaveLength(1);
+    expect(mail[0].body).toContain(`/rooms/${eventId}`);
+    const said = await db.select().from(roomMessage).where(eq(roomMessage.eventId, eventId));
+    expect(said.some((m) => m.kind === "system" && m.body.includes("added Sita"))).toBe(true);
+    // Adding again changes the duty but sends nothing new.
+    await invoke(db, admin, "team.add_member", { eventId, userId: sales.id, role: "lead", duty: "Run the booth" });
+    expect(await db.select().from(sysOutbox).where(eq(sysOutbox.recipient, "sita@rooms.test"))).toHaveLength(1);
+    const [m] = await db.select().from(eventMember).where(and(eq(eventMember.eventId, eventId), eq(eventMember.userId, sales.id)));
+    expect(m.duty).toBe("Run the booth");
+  });
+
+  it("only the team and those who manage teams can enter the room", async () => {
+    expect(await roomAccess(db, sales, eventId)).toBe("member");
+    expect(await roomAccess(db, desk, eventId)).toBe("member");
+    expect(await roomAccess(db, organiser, eventId)).toBe("manager");
+    expect(await roomAccess(db, otherSales, eventId)).toBeNull();
+    expect(await roomAccess(db, viewer, eventId)).toBeNull();
+  });
+
+  it("the team chats; someone outside it cannot", async () => {
+    expect((await invoke(db, admin, "room.post", { eventId, body: "Flights are booked." })).status).toBe("ok");
+    expect((await invoke(db, desk, "room.post", { eventId, body: "Thanks!" })).status).toBe("ok");
+    expect(await invoke(db, otherSales, "room.post", { eventId, body: "Hi" })).toMatchObject({ status: "error", code: "not_in_team" });
+    const texts = await db.select().from(roomMessage).where(and(eq(roomMessage.eventId, eventId), eq(roomMessage.kind, "text")));
+    expect(texts.map((t) => t.body)).toEqual(["Flights are booked.", "Thanks!"]);
+  });
+
+  it("plans the trip door to door", async () => {
+    const r = await invoke<{ id: string }>(db, desk, "plan.add", { eventId, startsAt: "2027-02-15T06:10:00+05:30", title: "Flight to Delhi", place: "HYD T1" });
+    expect(r.status).toBe("ok");
+    expect((await invoke(db, otherSales, "plan.add", { eventId, startsAt: "2027-02-15T06:10:00+05:30", title: "Gatecrash" })).status).toBe("error");
+    expect((await invoke(db, sales, "plan.remove", { planItemId: (r as { output: { id: string } }).output.id })).status).toBe("ok");
+  });
+});
+
+describe("expenses", () => {
+  it("people add their own; only a manager adds for someone else; insights count them", async () => {
+    expect((await invoke(db, sales, "expense.add", { eventId, amount: 8400, category: "travel", note: "Flight" })).status).toBe("ok");
+    expect(await invoke(db, sales, "expense.add", { eventId, amount: 500, userId: desk.id })).toMatchObject({ status: "error", code: "not_yours" });
+    expect((await invoke(db, organiser, "expense.add", { eventId, amount: 3600, category: "stay", userId: desk.id })).status).toBe("ok");
+    expect((await invoke(db, otherSales, "expense.add", { eventId, amount: 10 })).status).toBe("error");
+    const ins = await eventInsights(db, eventId);
+    expect(ins.money.expenses).toBe(12000);
+    expect(ins.money.cost).toBe(12000);
+    expect(ins.money.teamBudget).toBe(200000);
+  });
+
+  it("someone cannot remove another's expense, a manager can", async () => {
+    const r = await invoke<{ id: string }>(db, desk, "expense.add", { eventId, amount: 250, category: "food" });
+    const id = (r as { output: { id: string } }).output.id;
+    expect(await invoke(db, sales, "expense.remove", { expenseId: id })).toMatchObject({ code: "not_yours" });
+    expect((await invoke(db, admin, "expense.remove", { expenseId: id })).status).toBe("ok");
+  });
+
+  it("leads the team captures at an outside event count as that event's leads", async () => {
+    const c = await invoke<{ id: string }>(db, sales, "contact.upsert", { email: "cio@bank.test", firstName: "Priya" });
+    expect((await invoke(db, sales, "lead.capture", { eventId, contactId: (c as { output: { id: string } }).output.id, notes: "Moving to Azure" })).status).toBe("ok");
+    const ins = await eventInsights(db, eventId);
+    expect(ins.leads.total).toBe(1);
+    expect(ins.money.costPerLead).toBe(12000);
+  });
+});
+
+describe("the Scout", () => {
+  const find = (name: string, startsOn: string, url = "https://example.org/expo") => ({
+    name, host: "NASSCOM", city: "Bengaluru", venue: "", startsOn, endsOn: "", kind: "conference", summary: "A summit.", why: "Buyers attend.",
+    url, confidence: "high", sources: [{ url, title: "Official page", kind: "official", quote: `${name}, ${startsOn}, Bengaluru` }],
+  });
+
+  it("records finds through the tool as the Scout agent, carries on after a pause, and merges a repeat", async () => {
+    let calls = 0;
+    const model: ScoutModel = async () => {
+      calls++;
+      if (calls === 1) return { stopReason: "pause_turn", content: [{ type: "server_tool_use", id: "s1", name: "web_search", input: { query: "tech events India" } }] };
+      if (calls === 2) {
+        return {
+          stopReason: "tool_use",
+          content: [
+            { type: "text", text: "Found two." },
+            { type: "tool_use", id: "t1", name: "record_event", input: find("Nasscom Technology Summit 2027", "2027-03-02") },
+            { type: "tool_use", id: "t2", name: "record_event", input: { ...find("Nasscom Technology Summit", "2027-03-02", "https://news.test/a"), sources: [{ url: "https://news.test/a", title: "News", kind: "news", quote: "summit on 2 March" }] } },
+            { type: "tool_use", id: "t3", name: "record_event", input: { ...find("No date expo", ""), startsOn: "" } },
+          ],
+        };
+      }
+      return { stopReason: "end_turn", content: [{ type: "text", text: "I found one event." }] };
+    };
+    setScoutModel(model);
+    const run = await runScout(db, "test");
+    expect(run).toMatchObject({ recorded: 1, merged: 1, searches: 1, summary: "I found one event." });
+    const rows = await db.select().from(discovery);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].sources.map((s) => s.kind)).toEqual(["official", "news"]);
+    expect(rows[0].seen).toBe(2);
+    const scout = await servicePrincipal(db, "Scout");
+    expect(rows[0].createdBy).toBe(scout.id);
+  });
+
+  it("only admins review finds; adding one makes an outside event and marks the find added", async () => {
+    const [f] = await db.select().from(discovery);
+    expect((await invoke(db, organiser, "discovery.dismiss", { discoveryId: f.id })).status).toBe("denied");
+    const r = await invoke<{ id: string }>(db, admin, "outside.create", { name: f.name, startsAt: "2027-03-02T09:30:00+05:30", discoveryId: f.id });
+    expect(r.status).toBe("ok");
+    const [after] = await db.select().from(discovery).where(eq(discovery.id, f.id));
+    expect(after).toMatchObject({ status: "added", eventId: (r as { output: { id: string } }).output.id });
+    const notes = await db.select().from(roomMessage).where(eq(roomMessage.eventId, after.eventId!));
+    expect(notes.some((n) => n.body.includes("Sources:") && n.body.includes("https://news.test/a"))).toBe(true);
+  });
+
+  it("is off without a model", async () => {
+    setScoutModel(null);
+    expect(await runScout(db, "test")).toBeNull();
+  });
+});

@@ -240,7 +240,8 @@ export const contact = pgTable("contact", {
 export type EventKind = "booth" | "field" | "conference";
 /** cancelled: called off. The public page says so and registration is shut; reached only through event.cancel, which tells the guests. */
 export type EventStatus = "draft" | "live" | "closed" | "archived" | "cancelled";
-export type EventOrigin = "events" | "hubspot";
+/** outside: hosted by someone else (a ministry, an industry body, another company). Kept as information for the team that goes; it has no registration page here. */
+export type EventOrigin = "events" | "hubspot" | "outside";
 
 export const event = pgTable("event", {
   ...record(),
@@ -286,6 +287,12 @@ export const event = pgTable("event", {
   hubspotSyncedAt: ts("hubspot_synced_at"),
   /** Set when the event's row was removed in HubSpot. Kept with its guests and leads, but no longer listed or pushed. */
   unlistedAt: ts("unlisted_at"),
+  /** The organiser's own page for an outside event: where to register, the agenda, the venue. */
+  sourceUrl: text("source_url"),
+  /** What the team going to an event may spend in all, in the event's currency. Expenses are counted against it. */
+  teamBudget: integer("team_budget"),
+  /** Ground rules for the team going: dress code, reporting, what may be promised. Plain text. */
+  teamRules: text("team_rules"),
 });
 
 /**
@@ -448,4 +455,137 @@ export const task = pgTable(
     closedBy: uuid("closed_by"),
   },
   (t) => [index("task_inbox").on(t.taskType, t.state), index("task_event").on(t.eventId)],
+);
+
+/* ───────────────────────────── the team going to an event ───────────────────────────── */
+
+export type MemberRole = "lead" | "member";
+
+/** The people sent to an event. Only they, and those who manage teams, see its room. */
+export const eventMember = pgTable(
+  "event_member",
+  {
+    eventId: uuid("event_id").notNull().references(() => event.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => sysUser.id, { onDelete: "cascade" }),
+    role: text("role").$type<MemberRole>().notNull().default("member"),
+    /** What this person is there to do, in a few words: "Run the booth", "Meet the CIOs". */
+    duty: text("duty"),
+    addedBy: uuid("added_by"),
+    addedAt: ts("added_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.userId] }), index("event_member_user").on(t.userId)],
+);
+
+export type RoomMessageKind = "text" | "system";
+
+/** The team's conversation about one event: a group chat everyone in the room reads. */
+export const roomMessage = pgTable(
+  "room_message",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    eventId: uuid("event_id").notNull().references(() => event.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id"),
+    kind: text("kind").$type<RoomMessageKind>().notNull().default("text"),
+    body: text("body").notNull(),
+    at: ts("at").notNull().defaultNow(),
+  },
+  (t) => [index("room_message_event").on(t.eventId, t.id)],
+);
+
+export const EXPENSE_CATEGORIES = ["travel", "stay", "food", "local transport", "registration", "booth", "gifts", "other"] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+/** Money a team member spent going to an event. Whole currency units, in the event's currency. */
+export const expense = pgTable(
+  "expense",
+  {
+    ...record(),
+    eventId: uuid("event_id").notNull().references(() => event.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    amount: integer("amount").notNull(),
+    category: text("category").$type<ExpenseCategory>().notNull().default("other"),
+    note: text("note"),
+    spentOn: ts("spent_on").notNull().defaultNow(),
+  },
+  (t) => [index("expense_event").on(t.eventId)],
+);
+
+/** The team's plan, door to door: leaving, travelling, sessions to attend, meetings, coming home. */
+export const planItem = pgTable(
+  "plan_item",
+  {
+    ...record(),
+    eventId: uuid("event_id").notNull().references(() => event.id, { onDelete: "cascade" }),
+    startsAt: ts("starts_at").notNull(),
+    title: text("title").notNull(),
+    place: text("place"),
+    /** Who it is for. Null means the whole team. */
+    userId: uuid("user_id"),
+  },
+  (t) => [index("plan_item_event").on(t.eventId, t.startsAt)],
+);
+
+/**
+ * Who is in a room's call right now. A browser tab joins with a random peer id and keeps the row fresh while it
+ * stays; a row not refreshed for a while is someone who left without saying so.
+ */
+export const callPeer = pgTable(
+  "call_peer",
+  {
+    peerId: text("peer_id").primaryKey(),
+    eventId: uuid("event_id").notNull().references(() => event.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+    seenAt: ts("seen_at").notNull().defaultNow(),
+  },
+  (t) => [index("call_peer_event").on(t.eventId)],
+);
+
+/** Messages between two browsers setting up a call (offers, answers, network candidates). Read once, then deleted. */
+export const callSignal = pgTable(
+  "call_signal",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    eventId: uuid("event_id").notNull(),
+    fromPeer: text("from_peer").notNull(),
+    toPeer: text("to_peer").notNull(),
+    kind: text("kind").$type<"offer" | "answer" | "candidate">().notNull(),
+    data: jsonb("data").notNull(),
+    at: ts("at").notNull().defaultNow(),
+  },
+  (t) => [index("call_signal_to").on(t.toPeer, t.id)],
+);
+
+/* ───────────────────────────── events found by the Scout agent ───────────────────────────── */
+
+export type DiscoveryStatus = "new" | "added" | "dismissed";
+export type DiscoverySource = { url: string; title: string; kind: "official" | "news" | "social" | "listing" | "other"; quote: string };
+
+/** An event happening elsewhere that the Scout agent found, with where it read about it. An admin adds it or sets it aside. */
+export const discovery = pgTable(
+  "discovery",
+  {
+    ...record(),
+    /** The event's name and start date, normalised, so the same event found twice is one row. */
+    key: text("key").notNull().unique(),
+    name: text("name").notNull(),
+    host: text("host"),
+    city: text("city"),
+    venue: text("venue"),
+    startsOn: text("starts_on"),
+    endsOn: text("ends_on"),
+    kind: text("kind"),
+    summary: text("summary"),
+    /** Why the Scout thinks it is worth the team's time. */
+    why: text("why"),
+    url: text("url"),
+    sources: jsonb("sources").$type<DiscoverySource[]>().notNull().default([]),
+    confidence: text("confidence").$type<"high" | "medium" | "low">(),
+    status: text("status").$type<DiscoveryStatus>().notNull().default("new"),
+    /** The outside event made from it, once added. */
+    eventId: uuid("event_id"),
+    /** How many times the Scout has come across it. */
+    seen: integer("seen").notNull().default(1),
+  },
+  (t) => [index("discovery_status").on(t.status, t.startsOn)],
 );

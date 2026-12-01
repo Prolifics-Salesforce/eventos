@@ -7,3 +7,4 @@ import "./admin";
 import "./privacy";
 import "./portal";
 import "./hubspot";
+import "./rooms";

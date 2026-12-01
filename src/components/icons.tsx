@@ -8,6 +8,8 @@ const paths: Record<string, React.ReactNode> = {
   insights: <path d="M3.5 16.5V9.5M8 16.5v-12M12.5 16.5v-6M17 16.5V7" />,
   settings: <><circle cx="7" cy="6" r="2" /><circle cx="13" cy="14" r="2" /><path d="M3 6h2M9 6h8M3 14h8M15 14h2" /></>,
   activity: <path d="M3.5 5h13M3.5 10h13M3.5 15h8" />,
+  rooms: <><path d="M3.5 5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.5 3v-3h0a2 2 0 0 1-2-2z" /><path d="M7 8.5h6" /></>,
+  scout: <><circle cx="8.8" cy="8.8" r="5" /><path d="m12.6 12.6 4 4M8.8 6.3v5M6.3 8.8h5" /></>,
 };
 
 export function Icon({ name }: { name: keyof typeof paths | string }) {

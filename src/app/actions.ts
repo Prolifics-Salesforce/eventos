@@ -54,7 +54,7 @@ async function done(path: string, result: InvokeResult, ok?: string): Promise<ne
 /** Where to go back to. Only paths inside the console are accepted, never a full URL. */
 function returnTo(form: FormData, fallback: string): string {
   const value = text(form, "returnTo");
-  return value && /^\/(events|inbox|runs|agents|team|today)[\w\-/?=&%.+]*$/.test(value) ? value : fallback;
+  return value && /^\/(events|inbox|runs|agents|team|today|rooms|scout)[\w\-/?=&%.+]*$/.test(value) ? value : fallback;
 }
 
 // Five wrong passwords for one email locks sign-in for that email for 15 minutes. Counted in the database, so every process agrees.

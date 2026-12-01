@@ -14,6 +14,7 @@ import { eventInsights, money } from "@/lib/insights";
 import { can, requirePrincipal } from "@/lib/session";
 import { formatWhen, isoToZonedLocal, timeZones } from "@/lib/when";
 import { Denied } from "@/components/denied";
+import { roomAccess } from "@/tools/rooms";
 import { here as inSlot } from "@/lib/slot-server";
 import { Poster, hueStyle, defaultBanner } from "@/components/poster";
 import { BannerPicker } from "@/components/banner-picker";
@@ -55,6 +56,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   const db = await getDb();
   const [e] = await db.select().from(event).where(eq(event.id, id));
   if (!e) notFound();
+  const inTeam = can(me, "team.join") && (await roomAccess(db, me, id)) !== null;
   const wantsInsights = asked === "insights";
   // Everything the page shows is asked for at once, so the page waits for the slowest query, not for the sum of them.
   const guestWhere = and(
@@ -136,7 +138,8 @@ export default async function EventPage({ params, searchParams }: { params: Prom
           </p>
         </div>
         <div className="actions">
-          {can(me, "checkin.write") && <Link className="button" href={`/events/${e.id}/desk`}>Door desk</Link>}
+          {(can(me, "team.manage") || inTeam) && <Link className="button" href={`/rooms/${e.id}`}>Team room</Link>}
+          {can(me, "checkin.write") && e.origin !== "outside" && <Link className="button" href={`/events/${e.id}/desk`}>Door desk</Link>}
           {can(me, "lead.write") && <Link className="button" href={`/events/${e.id}/capture`}>Capture a lead</Link>}
           {can(me, "event.publish") && NEXT_STATUS[e.status].slice(0, 1).map((n) => (
             <form key={n.status} action={setStatusAction}>{hidden}<input type="hidden" name="status" value={n.status} /><button type="submit">{n.label}</button></form>
@@ -491,7 +494,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
       {tab === "insights" && (
         <>
           <div className="stats">
-            <div className="stat"><b>{money(ins.money.actual ?? ins.money.planned, ins.currency)}</b><span>{ins.money.actual != null ? "Spent so far" : "Planned cost"}</span></div>
+            <div className="stat"><b>{money(ins.money.cost, ins.currency)}</b><span>{ins.money.actual != null ? "Spent so far" : "Planned cost"}{ins.money.expenses ? `, with ${money(ins.money.expenses, ins.currency)} of team expenses` : ""}</span></div>
             <div className="stat"><b>{money(ins.money.costPerAttendee, ins.currency)}</b><span>Cost per attendee</span></div>
             <div className="stat"><b>{money(ins.money.costPerLead, ins.currency)}</b><span>Cost per lead</span></div>
             <div className="stat"><b>{ins.money.pipeline ? money(ins.money.pipeline, ins.currency) : "–"}</b><span>Pipeline from leads</span></div>

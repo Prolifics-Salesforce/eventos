@@ -44,10 +44,10 @@ export async function ensurePlatform(db: Db): Promise<void> {
 
 const serviceIds = new Map<string, string>();
 /** The principal for a built-in service account, with permissions read fresh. */
-export async function servicePrincipal(db: Db, name: "Public site" | "System" | "Concierge" | "HubSpot"): Promise<Principal> {
+export async function servicePrincipal(db: Db, name: "Public site" | "System" | "Concierge" | "HubSpot" | "Scout"): Promise<Principal> {
   let id = serviceIds.get(name);
   if (!id) {
-    const [row] = await db.select({ id: sysUser.id }).from(sysUser).where(and(eq(sysUser.name, name), eq(sysUser.kind, name === "Concierge" ? "agent" : "service")));
+    const [row] = await db.select({ id: sysUser.id }).from(sysUser).where(and(eq(sysUser.name, name), eq(sysUser.kind, name === "Concierge" || name === "Scout" ? "agent" : "service")));
     if (!row) throw new Error(`Service account ${name} is missing; run ensurePlatform`);
     serviceIds.set(name, (id = row.id));
   }
@@ -63,4 +63,5 @@ export const DEFAULT_AGENTS = [
   { name: "Analyst", kind: "agent" as const, roles: ["agent_analyst"] },
   { name: "Outreach", kind: "agent" as const, roles: ["agent_outreach"] },
   { name: "Concierge", kind: "agent" as const, roles: ["agent_concierge"] },
+  { name: "Scout", kind: "agent" as const, roles: ["agent_scout"] },
 ];
