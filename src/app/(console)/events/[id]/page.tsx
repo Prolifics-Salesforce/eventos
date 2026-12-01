@@ -12,8 +12,9 @@ import {
 import { ago, countdown } from "@/lib/describe";
 import { eventInsights, money } from "@/lib/insights";
 import { can, requirePrincipal } from "@/lib/session";
-import { formatWhen, isoToZonedLocal, timeZones } from "@/lib/when";
+import { formatWhen, hasEnded, isoToZonedLocal, timeZones } from "@/lib/when";
 import { Denied } from "@/components/denied";
+import QRCode from "qrcode";
 import { roomAccess } from "@/tools/rooms";
 import { CopyLink } from "@/components/copy-link";
 import { STAGE_LABEL } from "@/lib/leads";
@@ -135,55 +136,75 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   const heroCount = e.status === "cancelled" ? { n: "Off", label: "cancelled" } : !startMs ? { n: "–", label: "date to be set" }
     : nowMs < startMs ? (startMs - nowMs < 86_400_000 ? { n: String(Math.max(1, Math.ceil((startMs - nowMs) / 3600_000))), label: "hours to go" } : { n: String(Math.ceil((startMs - nowMs) / 86_400_000)), label: "days to go" })
     : nowMs <= (endMs ?? startMs) ? { n: "Live", label: "happening now" } : { n: String(ins.leads.total), label: ins.leads.total === 1 ? "lead brought back" : "leads brought back" };
-  const phase = e.status === "draft" ? 0 : e.status === "closed" || e.status === "archived" || (startMs != null && nowMs > (endMs ?? startMs)) ? 3 : startMs != null && nowMs >= startMs ? 2 : 1;
+  const over = hasEnded(e);
+  const heroState = e.status === "cancelled" ? { label: "Cancelled", tone: "bad" } : e.status === "draft" ? { label: "Draft, not public yet", tone: "warn" } : e.status === "archived" ? { label: "Archived", tone: "" }
+    : over ? { label: "Finished", tone: "" } : startMs != null && nowMs >= startMs ? { label: "Happening now", tone: "live" } : e.status === "closed" ? { label: "Registration closed", tone: "warn" }
+    : outside ? { label: "Coming up", tone: "live" } : { label: "Open for registration", tone: "live" };
+  const publicQr = outside || e.status === "draft" || e.status === "archived" ? "" : await QRCode.toString(`${appUrl()}/e/${e.slug}`, { type: "svg", margin: 0, errorCorrectionLevel: "M" });
 
   return (
     <div className="hue" style={hueStyle(e.id)}>
-      <section className="rx-hero ev-hero">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="rx-hero-pic" src={e.coverImageUrl ?? defaultBanner(e.id)} alt="" referrerPolicy="no-referrer" />
-        <div className="rx-hero-shade" />
-        <div className="rx-hero-body">
-          <div className="rx-hero-main">
-            <p className="rx-kicker"><Link href="/events">Events</Link><span>/</span>{e.number}<span>·</span>{outside ? `Outside event${e.hostName ? `, hosted by ${e.hostName}` : ""}` : KIND[e.kind]}</p>
-            <h1>{e.name}</h1>
-            <p className="rx-meta">
-              <span className={`pill ${e.status} on-dark`}>{e.unlistedAt ? "unlisted" : e.status}</span>
-              <span>{formatWhen(e.startsAt, e.timezone)}</span>
-              {e.venue && <span>{e.venue}</span>}
-            </p>
-            <div className="rx-hero-acts">
-              {(can(me, "team.manage") || inTeam) && <Link className="glass" href={`/rooms/${e.id}`}>Team room</Link>}
-              {can(me, "checkin.write") && !outside && <Link className="glass" href={`/events/${e.id}/desk`}>Door desk</Link>}
-              {can(me, "lead.write") && <Link className="glass" href={`/events/${e.id}/capture`}>Capture a lead</Link>}
-              {outside && e.sourceUrl && <a className="glass" href={e.sourceUrl} target="_blank" rel="noopener noreferrer">Event's own page</a>}
-              {can(me, "event.publish") && !outside && NEXT_STATUS[e.status].slice(0, 1).map((n) => (
-                <form key={n.status} action={setStatusAction}>{hidden}<input type="hidden" name="status" value={n.status} /><button type="submit" className="glass solid">{n.label}</button></form>
-              ))}
-            </div>
+      <section className="eh">
+        <div className="eh-cover">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={e.coverImageUrl ?? defaultBanner(e.id)} alt="" referrerPolicy="no-referrer" />
+          <div className="eh-shade" />
+          <div className="eh-topline">
+            {e.startsAt
+              ? <span className="eh-date"><small>{new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: e.timezone }).format(e.startsAt)}</small><b>{new Intl.DateTimeFormat("en-IN", { day: "numeric", timeZone: e.timezone }).format(e.startsAt)}</b><em>{new Intl.DateTimeFormat("en-IN", { weekday: "short", timeZone: e.timezone }).format(e.startsAt)}</em></span>
+              : <span className="eh-date"><small>Date</small><b>?</b><em>to set</em></span>}
+            <span className={`eh-status ${heroState.tone}`}><i />{heroState.label}</span>
           </div>
-          <div className="rx-count"><b>{heroCount.n}</b><span>{heroCount.label}</span></div>
+          <div className="eh-title">
+            <p><Link href="/events">Events</Link> / {e.number} · {outside ? "Outside event" : KIND[e.kind]}</p>
+            <h1>{e.name}</h1>
+            <span>{[e.startsAt ? new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: e.timezone }).format(e.startsAt) : null, e.venue, outside && e.hostName ? `hosted by ${e.hostName}` : null].filter(Boolean).join("  ·  ") || "Details to be added"}</span>
+          </div>
         </div>
-        {!outside && (
-          <ol className="rx-stages" aria-label="Where the event stands">
-            {["Draft", "Open for registration", "Event day", "Closed"].map((label, i) => <li key={label} className={i < phase ? "done" : i === phase ? "now" : ""}><i />{label}</li>)}
-          </ol>
-        )}
+
+        <div className="eh-panel">
+          <div className="eh-count">
+            <b>{heroCount.n}</b>
+            <span>{heroCount.label}</span>
+          </div>
+          {!outside && (
+            <div className="eh-fill">
+              <div><span>Registered</span><b>{ins.funnel.registered}{(e.targetRegistrations ?? e.capacity) ? <em> / {e.targetRegistrations ?? e.capacity}</em> : null}</b></div>
+              <i><em style={{ width: `${(e.targetRegistrations ?? e.capacity) ? Math.min(100, (ins.funnel.registered / (e.targetRegistrations ?? e.capacity ?? 1)) * 100) : ins.funnel.registered ? 100 : 0}%` }} /></i>
+            </div>
+          )}
+          {outside && (
+            <div className="eh-fill">
+              <div><span>Leads brought back</span><b>{ins.leads.total}{e.targetLeads ? <em> / {e.targetLeads}</em> : null}</b></div>
+              <i><em style={{ width: `${e.targetLeads ? Math.min(100, (ins.leads.total / e.targetLeads) * 100) : ins.leads.total ? 100 : 0}%` }} /></i>
+            </div>
+          )}
+          {can(me, "event.publish") && !outside && NEXT_STATUS[e.status].slice(0, 1).map((n) => (
+            <form key={n.status} action={setStatusAction}>{hidden}<input type="hidden" name="status" value={n.status} /><button type="submit" className="primary eh-main">{n.label}</button></form>
+          ))}
+          <div className="eh-quick">
+            {(can(me, "team.manage") || inTeam) && <Link href={`/rooms/${e.id}`}><svg viewBox="0 0 20 20" aria-hidden><path d="M3.500 5.500a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.500 3v-3a2 2 0 0 1-2-2z" /></svg>Team room</Link>}
+            {can(me, "checkin.write") && !outside && <Link href={`/events/${e.id}/desk`}><svg viewBox="0 0 20 20" aria-hidden><path d="M4 4h4v4H4zM12 4h4v4h-4zM4 12h4v4H4zM12 12h1.500v1.500H12zM14.500 14.500H16V16h-1.500zM12 15.500h1M15.500 12h.5" /></svg>Door desk</Link>}
+            {can(me, "lead.write") && <Link href={`/events/${e.id}/capture`}><svg viewBox="0 0 20 20" aria-hidden><circle cx="8" cy="7" r="3" /><path d="M2.500 16.500c.5-3 2.600-4.500 5.500-4.500 1.200 0 2.300.3 3.200.8M15 11v5M12.500 13.500h5" /></svg>Capture a lead</Link>}
+            {outside && e.sourceUrl && <a href={e.sourceUrl} target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 20 20" aria-hidden><path d="M8 5H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3M11 4h5v5M16 4l-7 7" /></svg>Its own page</a>}
+            {!outside && e.status !== "draft" && e.status !== "archived" && <a href={`/e/${e.slug}`} target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 20 20" aria-hidden><path d="M8 5H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3M11 4h5v5M16 4l-7 7" /></svg>Public page</a>}
+          </div>
+        </div>
       </section>
 
-      {!outside && (
-        <div className="share-bar">
-          {e.status === "draft" || e.status === "archived" ? (
-            <span className="small muted"><b>Public page:</b> this event's own page goes online the moment it is live. No sign-in is needed to open it or to register.</span>
-          ) : (
-            <>
-              <span className="small muted"><b>Public page</b> · anyone with this link can read about the event{e.status === "live" ? " and register, no sign-in needed" : ""}:</span>
-              <CopyLink url={`${appUrl()}/e/${e.slug}`} />
-            </>
-          )}
+      {!outside && (e.status === "draft" || e.status === "archived" ? (
+        <div className="eh-share quiet"><span className="small muted"><b>Public page.</b> This event gets its own page, open to anyone with the link, the moment it goes live. No sign-in is needed to read it or to register.</span></div>
+      ) : (
+        <div className="eh-share">
+          <span className="eh-qr" dangerouslySetInnerHTML={{ __html: publicQr }} aria-label="QR code for the public page" />
+          <div className="grow">
+            <b>Share this event</b>
+            <span className="small muted">Its own page, open to anyone with the link{e.status === "live" && !hasEnded(e) ? ". They can register there without signing in, and get their pass by email." : "."} Paste the link into a post, or put the QR code on a slide or a poster.</span>
+            <CopyLink url={`${appUrl()}/e/${e.slug}`} />
+          </div>
         </div>
-      )}
-      {outside && <div className="share-bar"><span className="small muted"><b>Outside event.</b> Someone else is hosting it, so there is no guest list, registration page or door desk here. What matters is the team you send and the leads they bring back.</span></div>}
+      ))}
+      {outside && <div className="eh-share quiet"><span className="small muted"><b>Outside event.</b> Someone else is hosting it, so there is no guest list, registration page or door desk here. What matters is the team you send and the leads they bring back.</span></div>}
       {notice && <div className="notice">{notice}</div>}
       {ok && <div className="notice good">{ok}</div>}
 
