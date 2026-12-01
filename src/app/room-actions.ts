@@ -48,7 +48,8 @@ async function done(path: string, result: InvokeResult, ok?: string): Promise<ne
   return go(ok ? `${path}${join}ok=${encodeURIComponent(ok)}` : path);
 }
 
-const room = (eventId: string | undefined, part?: string) => `/rooms/${eventId}${part ? `#${part}` : ""}`;
+/** A room, opened on one of its tabs. */
+const room = (eventId: string | undefined, tab?: string) => `/rooms/${eventId}${tab ? `?tab=${tab}` : ""}`;
 
 /* ───────────── outside events and the team ───────────── */
 
@@ -62,14 +63,14 @@ export async function addOutsideEventAction(form: FormData) {
     sourceUrl: text(form, "sourceUrl"), description: text(form, "description"),
     teamBudget: whole(form, "teamBudget"), discoveryId: text(form, "discoveryId"),
   });
-  if (result.status === "ok") return go(`/rooms/${result.output.id}?ok=${encodeURIComponent("Added. Now choose who goes.")}#team`);
+  if (result.status === "ok") return go(`/rooms/${result.output.id}?tab=team&ok=${encodeURIComponent("Added. Now choose who goes.")}`);
   return done(text(form, "discoveryId") ? "/scout" : "/rooms", result);
 }
 
 export async function addMemberAction(form: FormData) {
   const me = await requirePrincipal();
   const eventId = text(form, "eventId");
-  return done(room(eventId), await invoke(await getDb(), me, "team.add_member", {
+  return done(room(eventId, "team"), await invoke(await getDb(), me, "team.add_member", {
     eventId, userId: text(form, "userId"), role: text(form, "role") ?? "member", duty: text(form, "duty"),
   }), "Added to the team. They have been emailed a link to this room.");
 }
@@ -77,45 +78,72 @@ export async function addMemberAction(form: FormData) {
 export async function removeMemberAction(form: FormData) {
   const me = await requirePrincipal();
   const eventId = text(form, "eventId");
-  return done(room(eventId), await invoke(await getDb(), me, "team.remove_member", { eventId, userId: text(form, "userId") }));
+  return done(room(eventId, "team"), await invoke(await getDb(), me, "team.remove_member", { eventId, userId: text(form, "userId") }));
 }
 
-export async function teamDetailsAction(form: FormData) {
+/** The budget alone, from the Budget tab. */
+export async function teamBudgetAction(form: FormData) {
   const me = await requirePrincipal();
   const eventId = text(form, "eventId");
-  const budget = whole(form, "teamBudget");
-  return done(room(eventId), await invoke(await getDb(), me, "team.set_details", {
-    eventId, teamBudget: budget ?? null, teamRules: text(form, "teamRules") ?? null,
-  }), "Saved");
+  return done(room(eventId, "money"), await invoke(await getDb(), me, "team.set_details", { eventId, teamBudget: whole(form, "teamBudget") ?? null }), "Budget saved");
+}
+
+/** The ground rules and the notes for the team, from the Rules tab. */
+export async function teamRulesAction(form: FormData) {
+  const me = await requirePrincipal();
+  const eventId = text(form, "eventId");
+  const db = await getDb();
+  const rules = await invoke(db, me, "team.set_details", { eventId, teamRules: text(form, "teamRules") ?? null });
+  if (rules.status !== "ok") return done(room(eventId, "rules"), rules);
+  // The notes are the event's description; saving them is an ordinary event update.
+  const notes = form.has("description") ? await invoke(db, me, "event.update", { eventId, description: text(form, "description") ?? "" }) : rules;
+  return done(room(eventId, "rules"), notes, "Rules and notes saved");
 }
 
 /* ───────────── money and plan ───────────── */
 
+const RECEIPT_KINDS = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+
 export async function addExpenseAction(form: FormData) {
   const me = await requirePrincipal();
   const eventId = text(form, "eventId");
-  return done(room(eventId), await invoke(await getDb(), me, "expense.add", {
+  const back = room(eventId, "money");
+  const file = form.get("receipt");
+  let receipt: { name: string; mime: string; data: string } | undefined;
+  if (file instanceof File && file.size > 0) {
+    if (!RECEIPT_KINDS.includes(file.type)) return go(`${back}&notice=${encodeURIComponent("Attach the bill as a PDF, or a JPG, PNG or WebP photo.")}`);
+    if (file.size > 3 * 1024 * 1024) return go(`${back}&notice=${encodeURIComponent("The bill is larger than 3 MB. Attach a smaller file or a photo of it.")}`);
+    receipt = { name: file.name || "bill", mime: file.type, data: Buffer.from(await file.arrayBuffer()).toString("base64") };
+  }
+  return done(back, await invoke(await getDb(), me, "expense.add", {
     eventId, amount: whole(form, "amount"), category: text(form, "category") ?? "other", note: text(form, "note"),
-    spentOn: local(form, "spentOn"), userId: text(form, "userId"),
-  }), "Expense added");
+    spentOn: local(form, "spentOn"), userId: text(form, "userId"), receipt,
+  }), receipt ? "Claim added with its bill. It is waiting for approval." : "Claim added. It is waiting for approval.");
 }
 
 export async function removeExpenseAction(form: FormData) {
   const me = await requirePrincipal();
-  return done(room(text(form, "eventId")), await invoke(await getDb(), me, "expense.remove", { expenseId: text(form, "expenseId") }));
+  return done(room(text(form, "eventId"), "money"), await invoke(await getDb(), me, "expense.remove", { expenseId: text(form, "expenseId") }));
+}
+
+export async function decideExpenseAction(form: FormData) {
+  const me = await requirePrincipal();
+  const decision = text(form, "decision");
+  return done(room(text(form, "eventId"), "money"), await invoke(await getDb(), me, "expense.decide", { expenseId: text(form, "expenseId"), decision, note: text(form, "note") }),
+    decision === "approved" ? "Claim approved" : decision === "rejected" ? "Claim turned down" : "Claim put back to waiting");
 }
 
 export async function addPlanAction(form: FormData) {
   const me = await requirePrincipal();
   const eventId = text(form, "eventId");
-  return done(room(eventId), await invoke(await getDb(), me, "plan.add", {
+  return done(room(eventId, "plan"), await invoke(await getDb(), me, "plan.add", {
     eventId, startsAt: local(form, "startsAt", text(form, "timezone")), title: text(form, "title"), place: text(form, "place"), userId: text(form, "userId"),
   }), "Added to the plan");
 }
 
 export async function removePlanAction(form: FormData) {
   const me = await requirePrincipal();
-  return done(room(text(form, "eventId")), await invoke(await getDb(), me, "plan.remove", { planItemId: text(form, "planItemId") }));
+  return done(room(text(form, "eventId"), "plan"), await invoke(await getDb(), me, "plan.remove", { planItemId: text(form, "planItemId") }));
 }
 
 /* ───────────── the Scout ───────────── */

@@ -476,7 +476,8 @@ export const eventMember = pgTable(
   (t) => [primaryKey({ columns: [t.eventId, t.userId] }), index("event_member_user").on(t.userId)],
 );
 
-export type RoomMessageKind = "text" | "system";
+/** call: one moment in a call (started, joined, left, ended), kept as JSON so the chat can draw the whole call as one card. */
+export type RoomMessageKind = "text" | "system" | "call";
 
 /** The team's conversation about one event: a group chat everyone in the room reads. */
 export const roomMessage = pgTable(
@@ -494,6 +495,7 @@ export const roomMessage = pgTable(
 
 export const EXPENSE_CATEGORIES = ["travel", "stay", "food", "local transport", "registration", "booth", "gifts", "other"] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export type ExpenseStatus = "claimed" | "approved" | "rejected";
 
 /** Money a team member spent going to an event. Whole currency units, in the event's currency. */
 export const expense = pgTable(
@@ -506,9 +508,25 @@ export const expense = pgTable(
     category: text("category").$type<ExpenseCategory>().notNull().default("other"),
     note: text("note"),
     spentOn: ts("spent_on").notNull().defaultNow(),
+    /** A claim waits as "claimed" until someone who manages teams approves or turns it down. Turned-down claims are not counted as spent. */
+    status: text("status").$type<ExpenseStatus>().notNull().default("claimed"),
+    decidedBy: uuid("decided_by"),
+    decidedAt: ts("decided_at"),
+    /** Why a claim was turned down, for the person who made it. */
+    decisionNote: text("decision_note"),
   },
   (t) => [index("expense_event").on(t.eventId)],
 );
+
+/** The bill for an expense: a PDF or a photo, kept in the database because a serverless host has no lasting disk. */
+export const expenseReceipt = pgTable("expense_receipt", {
+  expenseId: uuid("expense_id").primaryKey().references(() => expense.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  mime: text("mime").notNull(),
+  /** The file itself, base64. */
+  data: text("data").notNull(),
+  createdAt: ts("sys_created_at").notNull().defaultNow(),
+});
 
 /** The team's plan, door to door: leaving, travelling, sessions to attend, meetings, coming home. */
 export const planItem = pgTable(

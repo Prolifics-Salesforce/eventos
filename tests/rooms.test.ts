@@ -2,7 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { openDb, type Db } from "@/db/client";
-import { discovery, event, eventMember, roomMessage, sysOutbox } from "@/db/schema";
+import { discovery, event, eventMember, expense, expenseReceipt, roomMessage, sysAudit, sysOutbox } from "@/db/schema";
+import { drainEvents } from "@/platform/events";
 import { pagePicture, runScout, setPageFetch, setScoutModel, startScoutRun, type ScoutModel } from "@/agents/scout";
 import { sysJournal, task } from "@/db/schema";
 import { eventInsights } from "@/lib/insights";
@@ -117,6 +118,48 @@ describe("expenses", () => {
     const ins = await eventInsights(db, eventId);
     expect(ins.leads.total).toBe(1);
     expect(ins.money.costPerLead).toBe(12000);
+  });
+});
+
+describe("claims", () => {
+  const pdf = Buffer.from("%PDF-1.4 bill").toString("base64");
+
+  it("a claim carries its bill, waits for approval, and a turned-down claim is not counted as spent", async () => {
+    const before = (await eventInsights(db, eventId)).money.expenses;
+    const r = await invoke<{ id: string; receipt: boolean }>(db, desk, "expense.add", { eventId, amount: 900, category: "food", note: "Team dinner", receipt: { name: "dinner.pdf", mime: "application/pdf", data: pdf } });
+    expect(r).toMatchObject({ status: "ok", output: { receipt: true } });
+    const id = (r as { output: { id: string } }).output.id;
+    const [bill] = await db.select().from(expenseReceipt).where(eq(expenseReceipt.expenseId, id));
+    expect(bill).toMatchObject({ name: "dinner.pdf", mime: "application/pdf" });
+    // The file itself never reaches the audit ledger.
+    const logged = await db.select().from(sysAudit).where(eq(sysAudit.tool, "expense.add"));
+    expect(JSON.stringify(logged.at(-1)!.input)).not.toContain(pdf);
+    expect((await eventInsights(db, eventId)).money.expenses).toBe(before + 900);
+
+    // Only someone who manages teams decides; a member cannot approve their own claim.
+    expect((await invoke(db, desk, "expense.decide", { expenseId: id, decision: "approved" })).status).toBe("denied");
+    expect((await invoke(db, admin, "expense.decide", { expenseId: id, decision: "rejected", note: "No alcohol on expenses" })).status).toBe("ok");
+    expect((await eventInsights(db, eventId)).money.expenses).toBe(before);
+    const [x] = await db.select().from(expense).where(eq(expense.id, id));
+    expect(x).toMatchObject({ status: "rejected", decidedBy: admin.id, decisionNote: "No alcohol on expenses" });
+    // Once decided, the person can no longer remove it.
+    expect(await invoke(db, desk, "expense.remove", { expenseId: id })).toMatchObject({ code: "decided" });
+    const said = await db.select().from(roomMessage).where(eq(roomMessage.eventId, eventId));
+    expect(said.some((m) => m.body.includes("turned down the claim") && m.body.includes("No alcohol"))).toBe(true);
+  });
+
+  it("refuses a file that is not a bill, or too large", async () => {
+    expect((await invoke(db, desk, "expense.add", { eventId, amount: 10, receipt: { name: "x.html", mime: "text/html", data: pdf } })).status).toBe("invalid");
+    const big = "A".repeat(4_200_000);
+    expect(await invoke(db, desk, "expense.add", { eventId, amount: 10, receipt: { name: "big.pdf", mime: "application/pdf", data: big } })).toMatchObject({ code: "too_large" });
+  });
+
+  it("a lead captured at the event is announced in the team's room", async () => {
+    const c = await invoke<{ id: string }>(db, sales, "contact.upsert", { email: "cto@retail.test", firstName: "Arjun", lastName: "Rao", title: "CTO" });
+    await invoke(db, sales, "lead.capture", { eventId, contactId: (c as { output: { id: string } }).output.id });
+    await drainEvents(db);
+    const said = await db.select().from(roomMessage).where(eq(roomMessage.eventId, eventId));
+    expect(said.some((m) => m.kind === "system" && m.body.includes("Sita met Arjun Rao, CTO"))).toBe(true);
   });
 });
 

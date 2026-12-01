@@ -144,7 +144,7 @@ export async function captureLeadAction(form: FormData) {
   const db = await getDb();
   const eventId = text(form, "eventId")!;
   const person = await invoke<{ id: string }>(db, principal, "contact.upsert", {
-    email: text(form, "email"), firstName: text(form, "firstName"), lastName: text(form, "lastName"),
+    email: text(form, "email"), firstName: text(form, "firstName"), lastName: text(form, "lastName"), title: text(form, "title"),
   });
   const back = returnTo(form, `/events/${eventId}`);
   if (person.status !== "ok") return done(back, person);

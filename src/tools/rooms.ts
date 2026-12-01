@@ -9,7 +9,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
-import { discovery, event, eventMember, EXPENSE_CATEGORIES, expense, planItem, roomMessage, sysUser, type DiscoverySource } from "@/db/schema";
+import { contact, discovery, event, eventMember, EXPENSE_CATEGORIES, expense, expenseReceipt, lead, planItem, roomMessage, sysUser, type DiscoverySource } from "@/db/schema";
 import { DEFAULT_CURRENCY, DEFAULT_TIMEZONE, isCurrency, isTimeZone } from "@/lib/when";
 import { nextNumber } from "@/platform/numbers";
 import { loadPrincipal, type Principal } from "@/platform/principal";
@@ -168,12 +168,22 @@ export const roomPost = defineTool({
   },
 });
 
+/** Kinds of bill that can be attached. Nothing a browser would run. */
+export const RECEIPT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
+const MAX_RECEIPT_BYTES = 3 * 1024 * 1024;
+
 export const expenseAdd = defineTool({
   name: "expense.add",
-  description: "Record money spent going to an event: travel, stay, food and so on. In the event's currency.",
+  description: "Claim money spent going to an event: travel, stay, food and so on, with the bill attached as a PDF or a photo. In the event's currency. It waits for approval.",
   permission: "team.join",
   risk: "write",
+  redact: ["receipt"],
   input: z.object({
+    receipt: z.object({
+      name: z.string().trim().min(1).max(160),
+      mime: z.enum(RECEIPT_TYPES),
+      data: z.string().min(8).describe("The file, base64"),
+    }).optional(),
     eventId: z.uuid(),
     amount: z.number().int().min(1).max(100_000_000),
     category: z.enum(EXPENSE_CATEGORIES).default("other"),
@@ -181,15 +191,18 @@ export const expenseAdd = defineTool({
     spentOn: when.optional(),
     userId: z.uuid().optional().describe("Whose expense it is. Only someone who manages teams may record one for another person"),
   }),
-  async handler(ctx, { eventId, userId, spentOn, ...input }) {
+  async handler(ctx, { eventId, userId, spentOn, receipt, ...input }) {
     const access = await mustEnter(ctx, eventId);
     if (userId && userId !== ctx.principal.id && access !== "manager") throw new ToolError("not_yours", "You can only record your own expenses");
+    if (receipt && Math.floor((receipt.data.length * 3) / 4) > MAX_RECEIPT_BYTES) throw new ToolError("too_large", "The bill is larger than 3 MB. Attach a smaller file or a photo of it.");
+    if (receipt && !/^[A-Za-z0-9+/]+=*$/.test(receipt.data)) throw new ToolError("bad_file", "The bill could not be read");
     const [row] = await ctx.db.insert(expense).values({
       ...input, eventId, userId: userId ?? ctx.principal.id, note: input.note || null, spentOn: spentOn ? new Date(spentOn) : new Date(),
       createdBy: ctx.principal.id, updatedBy: ctx.principal.id,
     }).returning({ id: expense.id });
+    if (receipt) await ctx.db.insert(expenseReceipt).values({ expenseId: row.id, ...receipt });
     await ctx.emit("expense.added", { eventId, expenseId: row.id, amount: input.amount });
-    return row;
+    return { ...row, receipt: !!receipt };
   },
 });
 
@@ -204,8 +217,48 @@ export const expenseRemove = defineTool({
     if (!row) throw new ToolError("not_found", "No such expense");
     const access = await mustEnter(ctx, row.eventId);
     if (row.userId !== ctx.principal.id && access !== "manager") throw new ToolError("not_yours", "You can only remove your own expenses");
+    if (row.status !== "claimed" && access !== "manager") throw new ToolError("decided", "This claim has already been decided, so it cannot be removed");
     await ctx.db.delete(expense).where(eq(expense.id, expenseId));
     return { removed: true };
+  },
+});
+
+export const expenseDecide = defineTool({
+  name: "expense.decide",
+  description: "Approve an expense claim, turn it down with a reason, or put it back to waiting.",
+  permission: "team.manage",
+  risk: "write",
+  input: z.object({ expenseId: z.uuid(), decision: z.enum(["approved", "rejected", "claimed"]), note: z.string().trim().max(300).optional() }),
+  async handler(ctx, { expenseId, decision, note }) {
+    const [row] = await ctx.db.update(expense)
+      .set({ status: decision, decidedBy: decision === "claimed" ? null : ctx.principal.id, decidedAt: decision === "claimed" ? null : new Date(), decisionNote: decision === "rejected" ? note || null : null, updatedAt: new Date(), updatedBy: ctx.principal.id })
+      .where(eq(expense.id, expenseId)).returning({ id: expense.id, eventId: expense.eventId, userId: expense.userId, amount: expense.amount });
+    if (!row) throw new ToolError("not_found", "No such expense");
+    if (decision !== "claimed") {
+      const [{ name }] = await ctx.db.select({ name: sysUser.name }).from(sysUser).where(eq(sysUser.id, row.userId));
+      const [{ currency }] = await ctx.db.select({ currency: event.currency }).from(event).where(eq(event.id, row.eventId));
+      const amount = new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en", { style: "currency", currency, maximumFractionDigits: 0 }).format(row.amount);
+      await say(ctx.db, row.eventId, `${ctx.principal.name} ${decision === "approved" ? "approved" : "turned down"} the claim of ${amount} from ${name}${decision === "rejected" && note ? `: ${note}` : ""}.`);
+    }
+    await ctx.emit("expense.decided", { eventId: row.eventId, expenseId, decision });
+    return { id: row.id, status: decision };
+  },
+});
+
+export const roomAnnounce = defineTool({
+  name: "room.announce",
+  description: "Tell an event's team room that a lead was captured, so the team sees it where they talk. Says nothing when the event has no team.",
+  permission: "message.send",
+  risk: "write",
+  input: z.object({ eventId: z.uuid(), leadId: z.uuid() }),
+  async handler(ctx, { eventId, leadId }) {
+    const [anyone] = await ctx.db.select({ userId: eventMember.userId }).from(eventMember).where(eq(eventMember.eventId, eventId)).limit(1);
+    if (!anyone) return { announced: false };
+    const [row] = await ctx.db.select({ first: contact.firstName, last: contact.lastName, title: contact.title, by: sysUser.name })
+      .from(lead).innerJoin(contact, eq(contact.id, lead.contactId)).leftJoin(sysUser, eq(sysUser.id, lead.capturedBy)).where(and(eq(lead.id, leadId), eq(lead.eventId, eventId)));
+    if (!row) return { announced: false };
+    await say(ctx.db, eventId, `${row.by ?? "Someone"} met ${[row.first, row.last].filter(Boolean).join(" ")}${row.title ? `, ${row.title}` : ""}. It is saved as a lead.`);
+    return { announced: true };
   },
 });
 

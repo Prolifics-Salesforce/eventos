@@ -8,6 +8,7 @@ import { agentsEnabled } from "@/agents/model";
 import { CommandBar, type Command } from "@/components/command-bar";
 import { RailNav } from "@/components/rail-nav";
 import { RoomAlerts } from "@/components/room-alerts";
+import { RailToggle } from "@/components/rail-toggle";
 import { SlotProvider } from "@/components/slot";
 import { currentSlot } from "@/lib/slot-server";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -58,6 +59,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
       </nav>
       <div className="main">
         <div className="topbar">
+          <RailToggle />
           <CommandBar commands={commands} />
           {(() => {
             // Which agents are at work, by name, and a way straight to what they are doing.

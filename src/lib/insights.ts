@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { budgetItem, event, expense, lead, registration, surveyResponse } from "@/db/schema";
 import { DEFAULT_CURRENCY } from "./when";
@@ -52,7 +52,7 @@ export async function eventInsights(db: Db, eventId: string, known?: EventRow) {
     db.select({ band: lead.band, value: lead.pipelineValue }).from(lead).where(eq(lead.eventId, eventId)),
     db.select({ planned: budgetItem.planned, actual: budgetItem.actual }).from(budgetItem).where(eq(budgetItem.eventId, eventId)),
     db.select({ score: surveyResponse.score }).from(surveyResponse).where(eq(surveyResponse.eventId, eventId)),
-    db.select({ amount: expense.amount }).from(expense).where(eq(expense.eventId, eventId)),
+    db.select({ amount: expense.amount }).from(expense).where(and(eq(expense.eventId, eventId), ne(expense.status, "rejected"))),
   ]);
   return summarise(e, regs, leads, budget, surveys, spends);
 }
@@ -66,7 +66,7 @@ export async function insightsFor(db: Db, events: EventRow[]): Promise<Map<strin
     db.select({ eventId: lead.eventId, band: lead.band, value: lead.pipelineValue }).from(lead).where(inArray(lead.eventId, ids)),
     db.select({ eventId: budgetItem.eventId, planned: budgetItem.planned, actual: budgetItem.actual }).from(budgetItem).where(inArray(budgetItem.eventId, ids)),
     db.select({ eventId: surveyResponse.eventId, score: surveyResponse.score }).from(surveyResponse).where(inArray(surveyResponse.eventId, ids)),
-    db.select({ eventId: expense.eventId, amount: expense.amount }).from(expense).where(inArray(expense.eventId, ids)),
+    db.select({ eventId: expense.eventId, amount: expense.amount }).from(expense).where(and(inArray(expense.eventId, ids), ne(expense.status, "rejected"))),
   ]);
   const of = <T extends { eventId: string }>(rows: T[], id: string) => rows.filter((r) => r.eventId === id);
   return new Map(events.map((e) => [e.id, summarise(e, of(regs, e.id), of(leads, e.id), of(budget, e.id), of(surveys, e.id), of(spends, e.id))]));

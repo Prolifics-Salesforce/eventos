@@ -35,6 +35,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const now = new Date();
   const stale = await db.delete(callPeer).where(and(eq(callPeer.eventId, id), lt(callPeer.seenAt, new Date(now.getTime() - GONE_AFTER_MS)))).returning({ peerId: callPeer.peerId });
   if (stale.length) await db.delete(callSignal).where(inArray(callSignal.toPeer, stale.map((s) => s.peerId)));
+  if (stale.length) {
+    // Everyone dropped without leaving (closed laptops, lost signal): close the call in the chat too.
+    const [still] = await db.select({ peerId: callPeer.peerId }).from(callPeer).where(eq(callPeer.eventId, id)).limit(1);
+    if (!still) await db.insert(roomMessage).values({ eventId: id, kind: "call", body: JSON.stringify({ e: "end", name: null }) });
+  }
   let signals: { id: number; from: string; kind: string; data: unknown }[] = [];
   let joined = false;
   if (peer && peerId.safeParse(peer).success) {
@@ -65,7 +70,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const others = await db.select({ userId: callPeer.userId }).from(callPeer).where(eq(callPeer.eventId, id));
     await db.insert(callPeer).values({ peerId: msg.peer, eventId: id, userId: principal.id, video: !!msg.video }).onConflictDoUpdate({ target: callPeer.peerId, set: { seenAt: new Date() } });
     if (!others.some((o) => o.userId === principal.id)) {
-      await db.insert(roomMessage).values({ eventId: id, kind: "system", body: others.length ? `${principal.name} joined the call.` : `${principal.name} started a ${msg.video ? "video" : "voice"} call.` });
+      await db.insert(roomMessage).values({ eventId: id, kind: "call", authorId: principal.id, body: JSON.stringify({ e: others.length ? "join" : "start", name: principal.name, video: !!msg.video }) });
     }
     return Response.json({ ok: true });
   }
@@ -76,7 +81,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await db.delete(callSignal).where(eq(callSignal.toPeer, msg.peer));
     const left = await db.select({ userId: callPeer.userId }).from(callPeer).where(eq(callPeer.eventId, id));
     if (!left.some((o) => o.userId === principal.id)) {
-      await db.insert(roomMessage).values({ eventId: id, kind: "system", body: left.length ? `${principal.name} left the call.` : `${principal.name} left the call. The call has ended.` });
+      await db.insert(roomMessage).values({ eventId: id, kind: "call", authorId: principal.id, body: JSON.stringify({ e: left.length ? "leave" : "end", name: principal.name }) });
     }
     return Response.json({ ok: true });
   }

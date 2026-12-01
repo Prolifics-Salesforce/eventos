@@ -69,6 +69,12 @@ if (!holder.__eventosRules) {
   subscribe("registration.requested", tellGuest("requested"));
   subscribe("registration.turned_down", tellGuest("turned_down"));
 
+  /** A lead captured at an event that has a team is mentioned in the team's room, wherever it was captured. */
+  subscribe("lead.captured", async (db, e) => {
+    const { eventId, leadId } = e.payload as Record<string, string>;
+    await invoke(db, await servicePrincipal(db, "System"), "room.announce", { eventId, leadId });
+  });
+
   /** When agents are on, every captured lead is handed to Lead Intelligence. */
   subscribe("lead.captured", async (db, e) => {
     if (!agentsEnabled()) return;
