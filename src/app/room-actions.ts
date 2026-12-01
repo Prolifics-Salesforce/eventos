@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { sysProperty } from "@/db/schema";
-import { runScout, scoutEnabled } from "@/agents/scout";
+import { runScout, scoutEnabled, scoutRunInProgress, startScoutRun } from "@/agents/scout";
 import { deliverSoon } from "@/lib/deliver";
 import { can, requirePrincipal } from "@/lib/session";
 import { go } from "@/lib/slot-server";
@@ -57,7 +57,7 @@ export async function addOutsideEventAction(form: FormData) {
   const db = await getDb();
   const zone = text(form, "timezone") ?? DEFAULT_TIMEZONE;
   const result = await invoke<{ id: string }>(db, me, "outside.create", {
-    name: text(form, "name"), hostName: text(form, "hostName"), venue: text(form, "venue"),
+    name: text(form, "name"), hostName: text(form, "hostName"), venue: text(form, "venue"), coverImageUrl: text(form, "coverImageUrl"),
     startsAt: local(form, "startsAt", zone), endsAt: local(form, "endsAt", zone), timezone: zone,
     sourceUrl: text(form, "sourceUrl"), description: text(form, "description"),
     teamBudget: whole(form, "teamBudget"), discoveryId: text(form, "discoveryId"),
@@ -125,18 +125,20 @@ export async function dismissFindAction(form: FormData) {
   return done("/scout", await invoke(await getDb(), me, "discovery.dismiss", { discoveryId: text(form, "discoveryId"), dismissed: text(form, "restore") !== "1" }));
 }
 
-/** Start a research pass now. It runs after the page has answered, and the page shows it while it works. */
-export async function runScoutAction() {
+/** Start a research pass now, for what the person typed if anything. It runs after the page has answered; the page follows it. */
+export async function runScoutAction(form: FormData) {
   const me = await requirePrincipal();
   if (!can(me, "scout.review")) return go("/scout?notice=" + encodeURIComponent("Only admins can run the Scout"));
   if (!scoutEnabled()) return go("/scout?notice=" + encodeURIComponent("The Scout needs ANTHROPIC_API_KEY to search the web"));
   const db = await getDb();
-  const value = new Date().toISOString();
-  await db.insert(sysProperty).values({ key: "scout:started", value }).onConflictDoUpdate({ target: sysProperty.key, set: { value } });
+  const busy = await scoutRunInProgress(db);
+  if (busy) return go(`/scout?run=${busy.id}&notice=${encodeURIComponent("The Scout is already searching. Its results will appear here.")}`);
+  const run = await startScoutRun(db, "manual", text(form, "ask"), me.id);
+  if (!run) return go("/scout?notice=" + encodeURIComponent("The Scout could not start. Try again in a minute."));
   after(async () => {
-    await runScout(db, "manual");
+    await runScout(db, run.id);
   });
-  return go("/scout?ok=" + encodeURIComponent("The Scout is searching. New finds appear here in a few minutes."));
+  return go(`/scout?run=${run.id}`);
 }
 
 export async function scoutSettingsAction(form: FormData) {

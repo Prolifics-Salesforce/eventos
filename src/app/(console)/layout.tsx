@@ -7,6 +7,7 @@ import { signOutAction } from "@/app/actions";
 import { agentsEnabled } from "@/agents/model";
 import { CommandBar, type Command } from "@/components/command-bar";
 import { RailNav } from "@/components/rail-nav";
+import { RoomAlerts } from "@/components/room-alerts";
 import { SlotProvider } from "@/components/slot";
 import { currentSlot } from "@/lib/slot-server";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -29,9 +30,9 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
   const principal = await requirePrincipal();
   const NAV = SCREENS.filter((s) => can(principal, s.needs));
   const db = await getDb();
-  const [[waiting], [working], events] = await Promise.all([
+  const [[waiting], runs, events] = await Promise.all([
     db.select({ n: count() }).from(task).where(and(eq(task.taskType, "approval"), eq(task.state, "awaiting_approval"))),
-    db.select({ n: count() }).from(task).where(and(eq(task.taskType, "agent_run"), inArray(task.state, ["open", "in_progress"]))),
+    db.select({ id: task.id, payload: task.payload, state: task.state }).from(task).where(and(eq(task.taskType, "agent_run"), inArray(task.state, ["open", "in_progress"]))).orderBy(desc(task.createdAt)),
     db.select({ id: event.id, name: event.name, status: event.status }).from(event).orderBy(desc(event.createdAt)).limit(40),
   ]);
   const commands: Command[] = [
@@ -58,16 +59,23 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
       <div className="main">
         <div className="topbar">
           <CommandBar commands={commands} />
-          <span className="status wide">
-            <span className={`dot ${on ? "mint" : ""} ${working.n > 0 ? "live" : ""}`} />
-            {!on ? "Agents are off" : working.n > 0 ? `${working.n} agent ${working.n === 1 ? "run" : "runs"} in progress` : "Agents are idle"}
-          </span>
+          {(() => {
+            // Which agents are at work, by name, and a way straight to what they are doing.
+            const names = [...new Set(runs.map((r) => String((r.payload as { agent?: string }).agent ?? "An agent")))];
+            const label = !on ? "Agents are off" : runs.length === 0 ? "Agents are idle"
+              : `${names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ")} ${runs.length === 1 ? (runs[0].state === "open" ? "is queued" : "is working") : `${names.length === 1 ? "is" : "are"} on ${runs.length} runs`}`;
+            const inner = <><span className={`dot ${on ? "mint" : ""} ${runs.length > 0 ? "live" : ""}`} />{label}</>;
+            return runs.length > 0 && can(principal, "agent.run")
+              ? <Link className="status wide" href={runs.length === 1 ? `/runs/${runs[0].id}` : "/runs"} title="See what the agents are doing">{inner}</Link>
+              : <span className="status wide">{inner}</span>;
+          })()}
           <div className="me">
             <ThemeToggle />
             <Link href="/account" className="chip" title="Your account"><span className="avatar">{initials(principal.name)}</span><span>{principal.name.split(" ")[0]}</span><span className={`pill role ${roleLabel(principal).toLowerCase()}`}>{roleLabel(principal)}</span></Link>
           </div>
         </div>
         <main className="page">{children}</main>
+        {(can(principal, "team.join") || can(principal, "team.manage")) && <RoomAlerts />}
       </div>
     </div>
     </SlotProvider>

@@ -22,10 +22,10 @@ export const dynamic = "force-dynamic";
 const CATEGORY_LABEL: Record<string, string> = { travel: "Travel", stay: "Stay", food: "Food", "local transport": "Local transport", registration: "Registration fees", booth: "Booth", gifts: "Gifts and giveaways", other: "Other" };
 
 /** One page for everything about a team going to an event: plan, people, money, results, chat and calls. */
-export default async function Room({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; ok?: string }> }) {
+export default async function Room({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; ok?: string; join?: string }> }) {
   const me = await requirePrincipal();
   const { id } = await params;
-  const { notice, ok } = await searchParams;
+  const { notice, ok, join } = await searchParams;
   const db = await getDb();
   const access = /^[0-9a-f-]{36}$/i.test(id) ? await roomAccess(db, me, id) : null;
   if (!access) return <Denied title="Team room" />;
@@ -101,6 +101,15 @@ export default async function Room({ params, searchParams }: { params: Promise<{
         <div className="stat"><b>{money(costPerLead, cur)}</b><span>cost per lead</span></div>
       </div>
 
+      <nav className="room-nav" aria-label="Parts of this room">
+        <a href="#team">Team <small>{team.length}</small></a>
+        {(e.teamRules || e.description) && <a href="#rules">Rules</a>}
+        <a href="#plan">Plan <small>{plan.length || ""}</small></a>
+        <a href="#money">Budget</a>
+        <a href="#results">Who we met <small>{leads.length || ""}</small></a>
+        <a href="#chat" className="only-narrow">Chat and call</a>
+      </nav>
+
       <div className="room">
         <div className="room-main">
           {/* ───── team ───── */}
@@ -141,6 +150,15 @@ export default async function Room({ params, searchParams }: { params: Promise<{
               ) : <p className="small faint">Everyone who can be sent is on the team. Viewers cannot be sent to events.</p>
             )}
           </section>
+
+          {/* ───── rules and notes ───── */}
+          {(e.teamRules || e.description) && (
+            <section className="section" id="rules">
+              <h2>Rules and notes <small>for everyone going</small></h2>
+              {e.teamRules && <div className="note rules">{e.teamRules}</div>}
+              {e.description && <div className="note">{e.description}</div>}
+            </section>
+          )}
 
           {/* ───── plan ───── */}
           <section className="section" id="plan">
@@ -220,15 +238,6 @@ export default async function Room({ params, searchParams }: { params: Promise<{
             )}
           </section>
 
-          {/* ───── rules and notes ───── */}
-          {(e.teamRules || e.description) && (
-            <section className="section" id="rules">
-              <h2>Rules and notes</h2>
-              {e.teamRules && <div className="note rules">{e.teamRules}</div>}
-              {e.description && <div className="note">{e.description}</div>}
-            </section>
-          )}
-
           {/* ───── results ───── */}
           <section className="section" id="results">
             <h2>Who we met <small>{leads.length} {leads.length === 1 ? "conversation" : "conversations"}{ins.leads.hot ? `, ${ins.leads.hot} hot, ${ins.leads.warm} warm` : ""}</small></h2>
@@ -267,9 +276,9 @@ export default async function Room({ params, searchParams }: { params: Promise<{
         <aside className="room-side-col">
           <section className="section call-box">
             <h2>Call</h2>
-            <RoomCall eventId={id} />
+            <RoomCall eventId={id} autoJoin={join === "voice" || join === "video" ? join : undefined} />
           </section>
-          <section className="section chat-box">
+          <section className="section chat-box" id="chat">
             <h2>Team chat</h2>
             <RoomChat eventId={id} me={me.id} initial={initial} />
           </section>

@@ -54,6 +54,7 @@ const VERBS: Record<string, (i: Input) => string> = {
   "plan.add": (i) => `added ${q(i.title)} to a team's plan`,
   "plan.remove": () => "took a line off a team's plan",
   "discovery.record": (i) => `found ${q(i.name)}${i.city ? ` in ${i.city}` : ""}`,
+  "discovery.set_image": () => "kept a found event's banner picture",
   "discovery.dismiss": (i) => (i.dismissed === false ? "brought back a Scout find" : "set aside a Scout find"),
   "hubspot.record": (i) => (i.unlisted ? "unlisted an event whose row was removed in HubSpot" : i.rowId === null ? "took an event off the website" : "synced an event with HubSpot"),
   "hubspot.import_row": (i) => `created ${q((i.fields as { name?: string } | undefined)?.name)} from the HubSpot table`,
@@ -130,6 +131,7 @@ export const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).sli
 const TOOL_LABEL: Record<string, string> = {
   "event.get": "Read the event", "event.public_info": "Read the public event details", "event.set_status": "Change the event's status", "session.create": "Add a session",
   "task.create": "Add a to-do", "note.add": "Write a note", "lead.get": "Read the lead", "lead.score": "Score the lead", "message.send": "Send a message", "campaign.send": "Message a group of guests",
+  "web.search": "Searched the web", "discovery.record": "Recorded an event it found", "discovery.set_image": "Kept the event's banner picture",
 };
 /** An agent's recorded action ("lead.score → done") in plain words. */
 export function stepLabel(line: string): string {

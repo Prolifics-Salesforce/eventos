@@ -535,6 +535,8 @@ export const callPeer = pgTable(
     peerId: text("peer_id").primaryKey(),
     eventId: uuid("event_id").notNull().references(() => event.id, { onDelete: "cascade" }),
     userId: uuid("user_id").notNull(),
+    /** Joined with a camera on. A call anyone joined with video is shown to the team as a video call. */
+    video: boolean("video").notNull().default(false),
     joinedAt: ts("joined_at").notNull().defaultNow(),
     seenAt: ts("seen_at").notNull().defaultNow(),
   },
@@ -586,6 +588,10 @@ export const discovery = pgTable(
     eventId: uuid("event_id"),
     /** How many times the Scout has come across it. */
     seen: integer("seen").notNull().default(1),
+    /** The event's own banner or logo, read from its official page (og:image). Shown beside the find. */
+    imageUrl: text("image_url"),
+    /** The Scout run (an agent_run task) that last found it, so a search's results can be shown together. */
+    runId: uuid("run_id"),
   },
   (t) => [index("discovery_status").on(t.status, t.startsOn)],
 );

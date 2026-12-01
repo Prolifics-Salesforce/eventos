@@ -50,6 +50,7 @@ export const outsideCreate = defineTool({
     timezone: z.string().max(64).refine(isTimeZone).default(DEFAULT_TIMEZONE),
     venue: z.string().max(200).optional(),
     sourceUrl: link.optional(),
+    coverImageUrl: z.url().max(1000).refine((u) => u.startsWith("https://"), "Use an https address").optional().describe("The event's own banner picture"),
     description: z.string().max(8000).optional(),
     currency: z.string().trim().toUpperCase().refine(isCurrency).default(DEFAULT_CURRENCY),
     teamBudget: z.number().int().min(0).max(1_000_000_000).optional(),
@@ -262,6 +263,7 @@ export const discoveryRecord = defineTool({
     why: z.string().trim().max(800).optional(),
     url: link.optional(),
     confidence: z.enum(["high", "medium", "low"]).default("medium"),
+    runId: z.uuid().optional().describe("The Scout run that found it"),
     sources: z.array(z.object({
       url: link, title: z.string().trim().max(300),
       kind: z.enum(["official", "news", "social", "listing", "other"]),
@@ -274,12 +276,25 @@ export const discoveryRecord = defineTool({
     if (existing) {
       const known = new Set(existing.sources.map((s) => s.url));
       const sources: DiscoverySource[] = [...existing.sources, ...input.sources.filter((s) => !known.has(s.url))].slice(0, 12);
-      await ctx.db.update(discovery).set({ sources, seen: existing.seen + 1, updatedAt: new Date(), updatedBy: ctx.principal.id }).where(eq(discovery.id, existing.id));
+      await ctx.db.update(discovery).set({ sources, seen: existing.seen + 1, runId: input.runId ?? existing.runId, updatedAt: new Date(), updatedBy: ctx.principal.id }).where(eq(discovery.id, existing.id));
       return { id: existing.id, merged: true };
     }
     const [row] = await ctx.db.insert(discovery).values({ ...input, key, createdBy: ctx.principal.id, updatedBy: ctx.principal.id }).returning({ id: discovery.id });
     await ctx.emit("discovery.found", { discoveryId: row.id });
     return { id: row.id, merged: false };
+  },
+});
+
+export const discoverySetImage = defineTool({
+  name: "discovery.set_image",
+  description: "Keep the banner picture an event's own page shows, so the find is shown with it.",
+  permission: "scout.write",
+  risk: "write",
+  input: z.object({ discoveryId: z.uuid(), imageUrl: z.url().max(1000).refine((u) => u.startsWith("https://"), "Use an https address") }),
+  async handler(ctx, { discoveryId, imageUrl }) {
+    const [row] = await ctx.db.update(discovery).set({ imageUrl }).where(eq(discovery.id, discoveryId)).returning({ id: discovery.id });
+    if (!row) throw new ToolError("not_found", "No such find");
+    return row;
   },
 });
 

@@ -21,6 +21,7 @@ export function RoomChat({ eventId, me, initial }: { eventId: string; me: string
   const list = useRef<HTMLDivElement>(null);
   const last = useRef(initial.at(-1)?.id ?? 0);
   const stick = useRef(true);
+  const [below, setBelow] = useState(0);
 
   const pull = useCallback(async () => {
     try {
@@ -30,12 +31,14 @@ export function RoomChat({ eventId, me, initial }: { eventId: string; me: string
       setProblem(null);
       if (fresh.length) {
         last.current = fresh.at(-1)!.id;
+        // Reading older messages: say new ones arrived instead of pulling the person down to them.
+        if (!stick.current) setBelow((n) => n + fresh.filter((f) => f.authorId !== me).length);
         setMessages((m) => [...m, ...fresh.filter((f) => !m.some((x) => x.id === f.id))]);
       }
     } catch {
       setProblem("Reconnecting…");
     }
-  }, [url]);
+  }, [url, me]);
 
   useEffect(() => {
     let alive = true;
@@ -82,6 +85,7 @@ export function RoomChat({ eventId, me, initial }: { eventId: string; me: string
       <div className="chat-list" ref={list} onScroll={(e) => {
         const el = e.currentTarget;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        if (stick.current) setBelow(0);
       }}>
         {messages.length === 0 && <p className="faint small chat-empty">No messages yet. Say hello to the team.</p>}
         {messages.map((m) => {
@@ -101,6 +105,14 @@ export function RoomChat({ eventId, me, initial }: { eventId: string; me: string
           )];
         })}
       </div>
+      {below > 0 && (
+        <button type="button" className="chat-new" onClick={() => {
+          const el = list.current;
+          if (el) el.scrollTop = el.scrollHeight;
+          stick.current = true;
+          setBelow(0);
+        }}>{below} new {below === 1 ? "message" : "messages"} ↓</button>
+      )}
       {problem && <p className="small chat-problem">{problem}</p>}
       <form className="chat-send" onSubmit={send}>
         <textarea rows={1} value={draft} maxLength={4000} placeholder="Message the team" aria-label="Message the team"

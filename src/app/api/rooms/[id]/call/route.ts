@@ -16,7 +16,7 @@ const GONE_AFTER_MS = 20_000;
 const peerId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
 const Body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("join"), peer: peerId }),
+  z.object({ action: z.literal("join"), peer: peerId, video: z.boolean().optional() }),
   z.object({ action: z.literal("leave"), peer: peerId }),
   z.object({
     action: z.literal("signal"), peer: peerId, to: peerId,
@@ -47,7 +47,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if (signals.length) await db.delete(callSignal).where(inArray(callSignal.id, signals.map((s) => s.id)));
     }
   }
-  const peers = await db.select({ peer: callPeer.peerId, userId: callPeer.userId, name: sysUser.name, since: callPeer.joinedAt })
+  const peers = await db.select({ peer: callPeer.peerId, userId: callPeer.userId, name: sysUser.name, since: callPeer.joinedAt, video: callPeer.video })
     .from(callPeer).leftJoin(sysUser, eq(sysUser.id, callPeer.userId))
     .where(and(eq(callPeer.eventId, id), peer ? ne(callPeer.peerId, peer) : undefined)).orderBy(asc(callPeer.joinedAt));
   return Response.json({ joined, peers, signals, iceServers: iceServers() });
@@ -63,9 +63,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const msg = parsed.data;
   if (msg.action === "join") {
     const others = await db.select({ userId: callPeer.userId }).from(callPeer).where(eq(callPeer.eventId, id));
-    await db.insert(callPeer).values({ peerId: msg.peer, eventId: id, userId: principal.id }).onConflictDoUpdate({ target: callPeer.peerId, set: { seenAt: new Date() } });
+    await db.insert(callPeer).values({ peerId: msg.peer, eventId: id, userId: principal.id, video: !!msg.video }).onConflictDoUpdate({ target: callPeer.peerId, set: { seenAt: new Date() } });
     if (!others.some((o) => o.userId === principal.id)) {
-      await db.insert(roomMessage).values({ eventId: id, kind: "system", body: others.length ? `${principal.name} joined the call.` : `${principal.name} started a call.` });
+      await db.insert(roomMessage).values({ eventId: id, kind: "system", body: others.length ? `${principal.name} joined the call.` : `${principal.name} started a ${msg.video ? "video" : "voice"} call.` });
     }
     return Response.json({ ok: true });
   }

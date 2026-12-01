@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { openDb, type Db } from "@/db/client";
 import { discovery, event, eventMember, roomMessage, sysOutbox } from "@/db/schema";
-import { runScout, setScoutModel, type ScoutModel } from "@/agents/scout";
+import { pagePicture, runScout, setPageFetch, setScoutModel, startScoutRun, type ScoutModel } from "@/agents/scout";
+import { sysJournal, task } from "@/db/schema";
 import { eventInsights } from "@/lib/insights";
 import { loadPrincipal, type Principal } from "@/platform/principal";
 import { createUser, ensurePlatform, servicePrincipal } from "@/platform/seed";
@@ -144,12 +145,26 @@ describe("the Scout", () => {
       return { stopReason: "end_turn", content: [{ type: "text", text: "I found one event." }] };
     };
     setScoutModel(model);
-    const run = await runScout(db, "test");
-    expect(run).toMatchObject({ recorded: 1, merged: 1, searches: 1, summary: "I found one event." });
+    setPageFetch(async () => new Response('<html><head><meta property="og:image" content="/banner.jpg"></head></html>', { headers: { "content-type": "text/html" } }));
+    const started = await startScoutRun(db, "test");
+    expect(started).not.toBeNull();
+    // A second search cannot start while one is going.
+    expect(await startScoutRun(db, "test")).toBeNull();
+    const run = await runScout(db, started!.id);
+    expect(run).toMatchObject({ recorded: 1, merged: 1, searches: 1, summary: "I found one event.", pictures: 1 });
+    // The search is an agent run, closed when it ends, with its steps written down.
+    const [t] = await db.select().from(task).where(eq(task.id, started!.id));
+    expect(t).toMatchObject({ taskType: "agent_run", state: "done" });
+    expect((t.payload as { agent: string }).agent).toBe("Scout");
+    const steps = await db.select().from(sysJournal).where(eq(sysJournal.recordId, started!.id));
+    expect(steps.some((s) => s.body.includes("tech events India"))).toBe(true);
     const rows = await db.select().from(discovery);
     expect(rows).toHaveLength(1);
     expect(rows[0].sources.map((s) => s.kind)).toEqual(["official", "news"]);
     expect(rows[0].seen).toBe(2);
+    expect(rows[0].runId).toBe(started!.id);
+    // The banner the event's own page offers, made absolute.
+    expect(rows[0].imageUrl).toBe("https://example.org/banner.jpg");
     const scout = await servicePrincipal(db, "Scout");
     expect(rows[0].createdBy).toBe(scout.id);
   });
@@ -165,8 +180,27 @@ describe("the Scout", () => {
     expect(notes.some((n) => n.body.includes("Sources:") && n.body.includes("https://news.test/a"))).toBe(true);
   });
 
+  it("passes a person's request to the model as data to follow strictly", async () => {
+    let prompt = "";
+    setScoutModel(async ({ messages }) => {
+      prompt = String(messages[0].content);
+      return { stopReason: "end_turn", content: [{ type: "text", text: "Nothing in Hyderabad matched." }] };
+    });
+    const started = await startScoutRun(db, "manual", "events in Hyderabad", admin.id);
+    const run = await runScout(db, started!.id);
+    expect(prompt).toContain("«events in Hyderabad»");
+    expect(prompt).not.toContain("Already known");
+    expect(run).toMatchObject({ ask: "events in Hyderabad", recorded: 0 });
+  });
+
+  it("reads pictures only from public https pages", async () => {
+    setPageFetch(async (url) => new Response(`<meta name="twitter:image" content="https://cdn.example.org/x.png"><!-- ${url} -->`, { headers: { "content-type": "text/html; charset=utf-8" } }));
+    expect(await pagePicture("https://bioasia.example.in/2027")).toBe("https://cdn.example.org/x.png");
+    for (const bad of ["http://example.org", "https://localhost/x", "https://127.0.0.1/x", "https://intranet/x", "https://a.b.internal/x"]) expect(await pagePicture(bad)).toBeNull();
+  });
+
   it("is off without a model", async () => {
     setScoutModel(null);
-    expect(await runScout(db, "test")).toBeNull();
+    expect(await startScoutRun(db, "test")).toBeNull();
   });
 });

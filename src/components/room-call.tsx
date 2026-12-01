@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { slotPrefix } from "@/lib/slot";
 import { useSlot } from "./slot";
 
-type Peer = { peer: string; userId: string; name: string | null };
+type Peer = { peer: string; userId: string; name: string | null; video?: boolean };
 type Signal = { id: number; from: string; kind: "offer" | "answer" | "candidate"; data: unknown };
 type Remote = { peer: string; name: string; stream: MediaStream | null; state: string };
 
@@ -15,7 +15,19 @@ const newPeerId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (
  * The room's group call. Every browser in the call connects straight to every other (a mesh), which works well
  * for the handful of people a team sends. The server only passes the messages that set the connections up.
  */
-export function RoomCall({ eventId }: { eventId: string }) {
+/** Why a microphone or camera could not be opened, in words a person can act on. */
+function deviceProblem(error: unknown, video: boolean): string {
+  const name = (error as { name?: string })?.name ?? "";
+  const what = video ? "camera and microphone" : "microphone";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return `The browser was not allowed to use your ${what}. Click the lock or settings icon beside the address bar, set ${video ? "Camera and Microphone" : "Microphone"} to Allow, then press the button again.`;
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError") return `No ${video ? "camera" : "microphone"} was found on this device.`;
+  if (name === "NotReadableError" || name === "TrackStartError") return `Your ${what} is being used by another app (a meeting app, perhaps). Close it and try again.`;
+  return `Your ${what} could not be opened (${name || "unknown reason"}).`;
+}
+
+export function RoomCall({ eventId, autoJoin }: { eventId: string; autoJoin?: "voice" | "video" }) {
   const slot = useSlot();
   const url = `${slotPrefix(slot)}/api/rooms/${eventId}/call`;
   const [phase, setPhase] = useState<"idle" | "joining" | "in">("idle");
@@ -25,6 +37,8 @@ export function RoomCall({ eventId }: { eventId: string }) {
   const [cameraOn, setCameraOn] = useState(false);
   const [hasVideo, setHasVideo] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [big, setBig] = useState(false);
+  const [needsTap, setNeedsTap] = useState(false);
   const self = useRef<HTMLVideoElement>(null);
   const live = useRef<{
     me: string; stream: MediaStream; pcs: Map<string, RTCPeerConnection>; names: Map<string, string>;
@@ -150,7 +164,7 @@ export function RoomCall({ eventId }: { eventId: string }) {
       const res = await fetch(`${url}?peer=${l.me}`, { cache: "no-store" });
       if (res.ok) {
         const data = (await res.json()) as { joined: boolean; peers: Peer[]; signals: Signal[]; iceServers: RTCIceServer[] };
-        if (!data.joined) await post({ action: "join", peer: l.me }); // dropped after a long pause: join again
+        if (!data.joined) await post({ action: "join", peer: l.me, video: l.stream.getVideoTracks().length > 0 }); // dropped after a long pause: join again
         setProblem(null);
         for (const p of data.peers) l.names.set(p.peer, p.name ?? "Someone");
         for (const s of data.signals) await handle(s).catch((err) => console.warn("[call]", err));
@@ -169,23 +183,40 @@ export function RoomCall({ eventId }: { eventId: string }) {
     if (l.alive) l.timer = setTimeout(poll, 1000);
   }
 
-  async function join(video: boolean) {
+  async function join(wantVideo: boolean) {
     setProblem(null);
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setProblem("Calls need the secure (https) address of this site, in an up-to-date browser.");
+      return;
+    }
     setPhase("joining");
     let stream: MediaStream;
+    let video = wantVideo;
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-        video: video ? { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" } : false,
-      });
-    } catch {
-      setPhase("idle");
-      setProblem(video ? "Your camera or microphone could not be opened. Allow them in the browser, or join with voice only." : "Your microphone could not be opened. Allow it in the browser and try again.");
-      return;
+      // The browser asks for permission here, the first time.
+      stream = await navigator.mediaDevices.getUserMedia({ audio, video: video ? { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" } : false });
+    } catch (error) {
+      // No camera, or the camera refused: carry on with voice rather than not at all.
+      if (video && (error as { name?: string })?.name !== "NotAllowedError") {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+          video = false;
+          setProblem("Your camera could not be opened, so you joined with voice only.");
+        } catch (second) {
+          setPhase("idle");
+          setProblem(deviceProblem(second, false));
+          return;
+        }
+      } else {
+        setPhase("idle");
+        setProblem(deviceProblem(error, video));
+        return;
+      }
     }
     const first = await fetch(url, { cache: "no-store" }).then((r) => r.json()).catch(() => null) as { iceServers?: RTCIceServer[] } | null;
     live.current = { me: newPeerId(), stream, pcs: new Map(), names: new Map(), pending: new Map(), ice: first?.iceServers ?? [{ urls: "stun:stun.l.google.com:19302" }], alive: true };
-    const res = await post({ action: "join", peer: live.current.me });
+    const res = await post({ action: "join", peer: live.current.me, video });
     if (!res.ok) {
       teardown();
       setPhase("idle");
@@ -215,7 +246,21 @@ export function RoomCall({ eventId }: { eventId: string }) {
     if (l) await post({ action: "leave", peer: l.me }).catch(() => {});
     teardown();
     setPhase("idle");
+    setBig(false);
   }
+
+  // Arriving from a "join the call" alert: join straight away (the browser still asks for permission the first time).
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoJoin || autoStarted.current) return;
+    autoStarted.current = true;
+    // Take the request off the address, so reloading the page does not join again.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("join");
+    window.history.replaceState(window.history.state, "", url);
+    void join(autoJoin === "video");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoJoin]);
 
   useEffect(() => {
     if (phase === "in" && self.current && live.current) self.current.srcObject = live.current.stream;
@@ -241,9 +286,9 @@ export function RoomCall({ eventId }: { eventId: string }) {
           {inCall.length ? (
             <>
               <span className="live-dot" />
-              <span><b>{[...new Set(inCall.map((p) => p.name ?? "Someone"))].join(", ")}</b> {inCall.length === 1 ? "is" : "are"} in the call</span>
+              <span><b>{[...new Set(inCall.map((p) => p.name ?? "Someone"))].join(", ")}</b> {new Set(inCall.map((p) => p.userId)).size === 1 ? "is" : "are"} on a {inCall.some((p) => p.video) ? "video" : "voice"} call</span>
             </>
-          ) : <span className="muted">No one is in the call.</span>}
+          ) : <span className="muted">No call right now. Start one and the team is alerted, wherever they are in the app.</span>}
         </div>
         <div className="call-actions">
           <button className="primary" type="button" disabled={phase === "joining"} onClick={() => join(false)}>{inCall.length ? "Join with voice" : "Start a voice call"}</button>
@@ -255,13 +300,18 @@ export function RoomCall({ eventId }: { eventId: string }) {
   }
 
   return (
-    <div className="call in">
+    <div className={`call in ${big ? "big" : ""}`}>
+      <div className="call-top">
+        <span><span className="live-dot" />{remotes.length ? `On a call with ${remotes.map((r) => r.name.split(" ")[0]).join(", ")}` : "Waiting for the team"}</span>
+        <button type="button" className="link" onClick={() => setBig(!big)}>{big ? "Make smaller" : "Full screen"}</button>
+      </div>
+      {needsTap && <button type="button" className="ghost" onClick={() => { document.querySelectorAll<HTMLVideoElement>(".call video").forEach((v) => void v.play().catch(() => {})); setNeedsTap(false); }}>Tap to hear the call</button>}
       <div className={`call-grid n${Math.min(remotes.length + 1, 6)}`}>
         <div className="tile me">
           {hasVideo && cameraOn ? <video ref={self} autoPlay playsInline muted /> : <span className="tile-face">You</span>}
           <span className="tile-name">You{muted ? " · muted" : ""}</span>
         </div>
-        {remotes.map((r) => <RemoteTile key={r.peer} remote={r} />)}
+        {remotes.map((r) => <RemoteTile key={r.peer} remote={r} onBlocked={() => setNeedsTap(true)} />)}
         {remotes.length === 0 && <div className="tile waiting"><span className="small muted">Waiting for the team to join…</span></div>}
       </div>
       <div className="call-actions">
@@ -274,13 +324,15 @@ export function RoomCall({ eventId }: { eventId: string }) {
   );
 }
 
-function RemoteTile({ remote }: { remote: Remote }) {
+function RemoteTile({ remote, onBlocked }: { remote: Remote; onBlocked: () => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [showsVideo, setShowsVideo] = useState(false);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.srcObject = remote.stream;
+    // A browser that will not play sound until the page is touched says so here; the call then offers a button.
+    if (remote.stream) void el.play().catch(() => onBlocked());
     const check = () => setShowsVideo(!!remote.stream?.getVideoTracks().some((t) => t.enabled && !t.muted));
     check();
     const tracks = remote.stream?.getVideoTracks() ?? [];

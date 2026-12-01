@@ -36,6 +36,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
           </p>
         </div>
         {run.eventId && <Link className="button" href={`/events/${run.eventId}`}>Open the event</Link>}
+        {payload.agent === "Scout" && <Link className="button" href={`/scout?run=${run.id}`}>See what it found</Link>}
       </div>
       {working && <div className="notice good"><span className="dot mint live" style={{ display: "inline-block", marginRight: 10 }} />Working. This page updates on its own.</div>}
       {payload.error && <div className="notice">{payload.error}</div>}
