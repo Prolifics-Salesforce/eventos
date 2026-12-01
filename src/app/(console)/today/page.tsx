@@ -1,5 +1,5 @@
 import Link from "@/components/slot";
-import { and, asc, count, desc, eq, gte, inArray, ne, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, ne, notInArray, notLike } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { discovery, event, eventMember, registration, sysAudit, sysUser, task } from "@/db/schema";
 import { Intent } from "@/components/intent";
@@ -9,6 +9,7 @@ import { ago, countdown, initials, sentence } from "@/lib/describe";
 import { can, requirePrincipal } from "@/lib/session";
 import { DEFAULT_TIMEZONE } from "@/lib/when";
 import { Denied } from "@/components/denied";
+import { defaultBanner } from "@/components/poster";
 
 
 const DAY = 86_400_000;
@@ -25,7 +26,7 @@ export default async function Today() {
     db.select({ t: task, by: sysUser.name }).from(task).leftJoin(sysUser, eq(sysUser.id, task.createdBy))
       .where(and(eq(task.taskType, "approval"), eq(task.state, "awaiting_approval"))).orderBy(desc(task.createdAt)).limit(decides ? 3 : 0),
     db.select({ a: sysAudit, name: sysUser.name }).from(sysAudit).leftJoin(sysUser, eq(sysUser.id, sysAudit.actorId))
-      .where(and(inArray(sysAudit.status, ["ok", "held"]), inArray(sysAudit.actorKind, ["agent", "service"]))).orderBy(desc(sysAudit.id)).limit(seesLedger ? 60 : 0),
+      .where(and(inArray(sysAudit.status, ["ok", "held"]), inArray(sysAudit.actorKind, ["agent", "service"]), notLike(sysAudit.tool, "hubspot.%"))).orderBy(desc(sysAudit.id)).limit(seesLedger ? 60 : 0),
     db.select().from(task).where(and(eq(task.taskType, "agent_run"), inArray(task.state, ["open", "in_progress"]))),
     db.select({ n: count() }).from(task).where(and(eq(task.taskType, "approval"), eq(task.state, "awaiting_approval"))),
   ]);
@@ -73,6 +74,26 @@ export default async function Today() {
   const startOfToday = now - (now % DAY);
   const next = dated.filter((x) => x.e.startsAt!.getTime() >= startOfToday).slice(0, 6);
   const tile = (d: Date, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { ...opts, timeZone: DEFAULT_TIMEZONE }).format(d);
+  // The spotlight: the very next event, with a countdown.
+  const spot = next[0] ?? null;
+  const spotMs = spot ? spot.e.startsAt!.getTime() - now : 0;
+  const spotCount = spotMs <= 0 ? { n: "Now", label: "under way" } : spotMs < DAY ? { n: String(Math.max(1, Math.ceil(spotMs / 3600_000))), label: "hours to go" } : { n: String(Math.ceil(spotMs / DAY)), label: "days to go" };
+  // Six weeks on one grid, Monday to Sunday, starting with this week.
+  const keyOf = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: DEFAULT_TIMEZONE }).format(d);
+  const todayKey = keyOf(new Date(now));
+  const [ty, tm, td] = todayKey.split("-").map(Number);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  const monday = todayUtc - ((new Date(todayUtc).getUTCDay() + 6) % 7) * DAY;
+  const byDay = new Map<string, typeof dated>();
+  for (const x of dated) {
+    const k = keyOf(x.e.startsAt!);
+    byDay.set(k, [...(byDay.get(k) ?? []), x]);
+  }
+  const cells = Array.from({ length: 42 }, (_, i) => {
+    const d = new Date(monday + i * DAY);
+    const key = d.toISOString().slice(0, 10);
+    return { key, day: d.getUTCDate(), first: d.getUTCDate() === 1 || i === 0, month: new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: "UTC" }).format(d), past: d.getTime() < todayUtc, events: byDay.get(key) ?? [] };
+  });
 
   return (
     <>
@@ -108,32 +129,61 @@ export default async function Today() {
       )}
 
       {dated.length > 0 && (
-        <section className="section">
-          <h2>Coming up <small>{dated.length} on the calendar</small></h2>
-          <div className="season" aria-label="Events over time">
-            <div className="line" />
-            <div className="today" style={{ left: at(now) }}><span>Today</span></div>
-            {months.filter((m) => Math.abs(pct(m.getTime()) - pct(now)) > 4).map((m) => <span key={m.getTime()} className="tick" style={{ left: at(m.getTime()) }}>{new Intl.DateTimeFormat("en-IN", { month: "short" }).format(m)}</span>)}
-            {clusters.map((c) => c.items.length === 1 ? (
-              <Link key={c.items[0].e.id} href={`/events/${c.items[0].e.id}`} className={`dot ${c.items[0].e.status}`} style={{ left: `${c.left}%` }}
-                title={`${c.items[0].e.name} · ${day(c.items[0].e.startsAt!)} · ${c.items[0].guests} registered`} aria-label={c.items[0].e.name} />
-            ) : (
-              <Link key={c.items[0].e.id} href="/events" className="dot many" style={{ left: `${c.left}%` }}
-                title={c.items.map((x) => `${x.e.name} · ${day(x.e.startsAt!)}`).join(" | ")} aria-label={`${c.items.length} events`}>{c.items.length}</Link>
-            ))}
+        <section className="section ahead">
+          <h2>Coming up <small>{dated.filter((x) => x.e.startsAt!.getTime() >= startOfToday).length} ahead, {dated.length} on the calendar</small></h2>
+          <div className="ahead-top">
+            {spot ? (
+              <Link href={`/events/${spot.e.id}`} className="spot">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={spot.e.coverImageUrl ?? defaultBanner(spot.e.id)} alt="" referrerPolicy="no-referrer" />
+                <span className="spot-shade" />
+                <span className="spot-body">
+                  <span className="spot-kicker">Next up{spot.e.origin === "outside" ? " · outside event" : ""}</span>
+                  <b>{spot.e.name}</b>
+                  <span className="spot-meta">{tile(spot.e.startsAt!, { weekday: "long", day: "numeric", month: "long" })}{spot.e.venue ? ` · ${spot.e.venue}` : ""}</span>
+                  {spot.e.origin !== "outside" && (() => {
+                    const goal = spot.e.targetRegistrations ?? spot.e.capacity;
+                    return (
+                      <span className="spot-bar">
+                        <span><b>{spot.guests}</b> registered{goal ? ` of ${goal}` : ""}</span>
+                        {goal ? <i><em style={{ width: `${Math.min(100, Math.round((spot.guests / goal) * 100))}%` }} /></i> : null}
+                      </span>
+                    );
+                  })()}
+                </span>
+                <span className="spot-count"><b>{spotCount.n}</b><span>{spotCount.label}</span></span>
+              </Link>
+            ) : <div className="empty">Nothing is coming up. Create an event, or let the Scout find one worth attending.</div>}
+            <div className="weeks" aria-label="The next six weeks">
+              <div className="weeks-head">{["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i}>{d}</span>)}</div>
+              <div className="weeks-grid">
+                {cells.map((c) => {
+                  const inner = <><small>{c.first ? c.month : ""}</small><b>{c.day}</b>{c.events.length > 0 && <i>{c.events.length > 1 ? c.events.length : ""}</i>}</>;
+                  const cls = `wk ${c.key === todayKey ? "today" : ""} ${c.past ? "past" : ""} ${c.events.length ? "has" : ""}`;
+                  return c.events.length
+                    ? <Link key={c.key} href={c.events.length === 1 ? `/events/${c.events[0].e.id}` : "/events"} className={cls} title={c.events.map((x) => x.e.name).join(" | ")}>{inner}</Link>
+                    : <span key={c.key} className={cls}>{inner}</span>;
+                })}
+              </div>
+              <p className="small faint">Six weeks at a glance. A filled day has an event; point at it for the name.</p>
+            </div>
           </div>
-          {next.length > 0 && (
+          {next.length > 1 && (
             <div className="upnext">
-              {next.map(({ e, guests }) => (
-                <Link key={e.id} href={`/events/${e.id}`} className="upcard">
-                  <span className="date"><small>{tile(e.startsAt!, { month: "short" })}</small><b>{tile(e.startsAt!, { day: "numeric" })}</b></span>
-                  <span className="what">
-                    <b>{e.name}</b>
-                    <span>{countdown(e.startsAt, now)} · {guests} registered</span>
-                    <span className="tags"><span className={`pill ${e.status}`}>{e.status}</span>{e.origin === "hubspot" && <span className="pill">from HubSpot</span>}</span>
-                  </span>
-                </Link>
-              ))}
+              {next.slice(1).map(({ e, guests }) => {
+                const goal = e.origin === "outside" ? null : e.targetRegistrations ?? e.capacity;
+                return (
+                  <Link key={e.id} href={`/events/${e.id}`} className="upcard">
+                    <span className="date"><small>{tile(e.startsAt!, { month: "short" })}</small><b>{tile(e.startsAt!, { day: "numeric" })}</b></span>
+                    <span className="what">
+                      <b>{e.name}</b>
+                      <span>{countdown(e.startsAt, now)}{e.origin === "outside" ? " · outside event" : ` · ${guests} registered`}</span>
+                      {goal ? <span className="up-bar"><em style={{ width: `${Math.min(100, Math.round((guests / goal) * 100))}%` }} /></span> : null}
+                      <span className="tags"><span className={`pill ${e.status}`}>{e.status}</span></span>
+                    </span>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </section>
@@ -168,7 +218,7 @@ export default async function Today() {
           {approvals.length === 0 ? (
             <div className="notice quiet">You are up to date. When an agent wants to send something outside the team, it appears here first.</div>
           ) : approvals.map(({ t, by }) => <Intent key={t.id} db={db} approval={t} agent={by ?? "An agent"} compact />)}
-          {waiting > approvals.length && <Link href="/inbox">See all {waiting} in the Inbox</Link>}
+          {waiting > approvals.length && <Link href="/inbox">See all {waiting} in Approvals</Link>}
         </section>}
 
         {seesLedger && <section className="section">

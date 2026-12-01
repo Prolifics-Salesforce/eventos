@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { z } from "zod";
 import { sysJournal, sysUser, task } from "@/db/schema";
 import { nextNumber } from "@/platform/numbers";
@@ -38,6 +38,10 @@ export const taskSetState = defineTool({
   risk: "write",
   input: z.object({ taskId: z.uuid(), state: z.enum(["open", "in_progress", "done", "cancelled"]) }),
   async handler(ctx, { taskId, state }) {
+    // A to-do is changed by whoever it is for, whoever made it, or someone who runs events. Not by any passer-by.
+    const [mine] = await ctx.db.select({ assignedTo: task.assignedTo, createdBy: task.createdBy }).from(task).where(and(eq(task.id, taskId), eq(task.taskType, "task")));
+    if (!mine) throw new ToolError("not_found", "No such to-do");
+    if (mine.assignedTo !== ctx.principal.id && mine.createdBy !== ctx.principal.id && !ctx.principal.permissions.has("event.write")) throw new ToolError("not_yours", "This to-do belongs to someone else");
     const closed = state === "done" || state === "cancelled";
     const [row] = await ctx.db
       .update(task)
@@ -81,6 +85,12 @@ export const agentRun = defineTool({
     if (!agentsEnabled()) throw new ToolError("agents_off", "Agents are switched off. Add ANTHROPIC_API_KEY to the .env file and restart.");
     const [who] = await ctx.db.select({ id: sysUser.id }).from(sysUser).where(and(eq(sysUser.name, agent), eq(sysUser.kind, "agent"), eq(sysUser.active, true)));
     if (!who) throw new ToolError("not_found", `There is no active agent called ${agent}`);
+    // Guardrail: a ceiling on agent work per day, for the whole instance and for each person, so a loop or a slip cannot run up a bill.
+    const dayAgo = new Date(Date.now() - 24 * 3600_000);
+    const recent = await ctx.db.select({ by: task.createdBy }).from(task).where(and(eq(task.taskType, "agent_run"), gte(task.createdAt, dayAgo)));
+    const cap = Number(process.env.AGENT_RUNS_PER_DAY ?? 200);
+    if (recent.length >= cap) throw new ToolError("too_many", `Agents have reached today's limit of ${cap} runs. They start again tomorrow.`);
+    if (ctx.principal.kind === "human" && recent.filter((r) => r.by === ctx.principal.id).length >= 40) throw new ToolError("too_many", "You have asked the agents for 40 pieces of work in the last day. Try again tomorrow.");
     const [row] = await ctx.db
       .insert(task)
       .values({

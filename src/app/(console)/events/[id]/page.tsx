@@ -656,7 +656,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <div className="notice quiet" style={{ marginTop: 18 }}>
                 <b>Prolifics website (HubSpot)</b><br />
                 {e.unlistedAt ? "This event's row was removed in HubSpot, so it is unlisted: it is off the website and out of Discover. Its guests and leads are kept."
-                  : e.hubspotRowId ? `On the website${e.hubspotSyncedAt ? `, last in step ${formatWhen(e.hubspotSyncedAt, e.timezone)}` : ""}.${e.origin === "hubspot" ? " It was first created in HubSpot." : ""}`
+                  : e.hubspotRowId ? `On the website${e.hubspotSyncedAt ? `, last in step ${formatWhen(e.hubspotSyncedAt, e.timezone)}` : ""}.`
                   : e.status === "live" || e.status === "closed" ? "Not on the website yet. It is sent with the next sync." : "Only live and closed events are sent to the website."}
               </div>
             )}

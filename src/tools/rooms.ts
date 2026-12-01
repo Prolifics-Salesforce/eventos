@@ -58,6 +58,14 @@ export const outsideCreate = defineTool({
     discoveryId: z.uuid().optional().describe("The Scout find this event comes from"),
   }),
   async handler(ctx, { discoveryId, startsAt, endsAt, ...input }) {
+    if (endsAt && new Date(endsAt) < new Date(startsAt)) throw new ToolError("bad_dates", "The event cannot end before it starts");
+    if (discoveryId) {
+      // Scout finds are for admins: only someone who reviews them can turn one into an event, and only once.
+      if (!ctx.principal.permissions.has("scout.review")) throw new ToolError("not_allowed", "Only an admin can add an event from a Scout find");
+      const [find] = await ctx.db.select({ status: discovery.status }).from(discovery).where(eq(discovery.id, discoveryId));
+      if (!find) throw new ToolError("not_found", "No such find");
+      if (find.status === "added") throw new ToolError("already_added", "This find has already been added as an event");
+    }
     const number = await nextNumber(ctx.db, "EVT");
     const [row] = await ctx.db
       .insert(event)
@@ -194,6 +202,9 @@ export const expenseAdd = defineTool({
   async handler(ctx, { eventId, userId, spentOn, receipt, ...input }) {
     const access = await mustEnter(ctx, eventId);
     if (userId && userId !== ctx.principal.id && access !== "manager") throw new ToolError("not_yours", "You can only record your own expenses");
+    // A claim is always in the name of someone who is going.
+    const [going] = await ctx.db.select({ userId: eventMember.userId }).from(eventMember).where(and(eq(eventMember.eventId, eventId), eq(eventMember.userId, userId ?? ctx.principal.id)));
+    if (!going) throw new ToolError("not_in_team", userId && userId !== ctx.principal.id ? "That person is not on the team going to this event" : "You are not on the team going to this event, so you have nothing to claim. Add yourself to the team first.");
     if (receipt && Math.floor((receipt.data.length * 3) / 4) > MAX_RECEIPT_BYTES) throw new ToolError("too_large", "The bill is larger than 3 MB. Attach a smaller file or a photo of it.");
     if (receipt && !/^[A-Za-z0-9+/]+=*$/.test(receipt.data)) throw new ToolError("bad_file", "The bill could not be read");
     const [row] = await ctx.db.insert(expense).values({
@@ -217,7 +228,8 @@ export const expenseRemove = defineTool({
     if (!row) throw new ToolError("not_found", "No such expense");
     const access = await mustEnter(ctx, row.eventId);
     if (row.userId !== ctx.principal.id && access !== "manager") throw new ToolError("not_yours", "You can only remove your own expenses");
-    if (row.status !== "claimed" && access !== "manager") throw new ToolError("decided", "This claim has already been decided, so it cannot be removed");
+    // A decided claim is a money record: only an admin removes one, and nobody removes their own once decided.
+    if (row.status !== "claimed" && (!ctx.principal.permissions.has("admin.manage") || row.userId === ctx.principal.id)) throw new ToolError("decided", "This claim has already been decided, so it cannot be removed");
     await ctx.db.delete(expense).where(eq(expense.id, expenseId));
     return { removed: true };
   },
@@ -230,6 +242,10 @@ export const expenseDecide = defineTool({
   risk: "write",
   input: z.object({ expenseId: z.uuid(), decision: z.enum(["approved", "rejected", "claimed"]), note: z.string().trim().max(300).optional() }),
   async handler(ctx, { expenseId, decision, note }) {
+    // Nobody decides their own claim. An admin is the one exception, as the last person there is to ask.
+    const [claim] = await ctx.db.select({ userId: expense.userId }).from(expense).where(eq(expense.id, expenseId));
+    if (!claim) throw new ToolError("not_found", "No such expense");
+    if (claim.userId === ctx.principal.id && !ctx.principal.permissions.has("admin.manage")) throw new ToolError("own_claim", "You cannot approve or turn down your own claim. Someone else who manages teams must decide it.");
     const [row] = await ctx.db.update(expense)
       .set({ status: decision, decidedBy: decision === "claimed" ? null : ctx.principal.id, decidedAt: decision === "claimed" ? null : new Date(), decisionNote: decision === "rejected" ? note || null : null, updatedAt: new Date(), updatedBy: ctx.principal.id })
       .where(eq(expense.id, expenseId)).returning({ id: expense.id, eventId: expense.eventId, userId: expense.userId, amount: expense.amount });

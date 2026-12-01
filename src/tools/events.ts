@@ -2,7 +2,7 @@ import { and, count, eq, inArray, ne, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { contact, event, eventBanner, eventSession, formField, lead, registration, sessionSpeaker, task } from "@/db/schema";
 import type { Db } from "@/db/client";
-import { budgetItem } from "@/db/schema";
+import { budgetItem, eventMember, expense } from "@/db/schema";
 import { eventInsights } from "@/lib/insights";
 import { DEFAULT_CURRENCY, DEFAULT_TIMEZONE, isCurrency, isTimeZone } from "@/lib/when";
 import { nextNumber } from "@/platform/numbers";
@@ -32,6 +32,7 @@ export const eventCreate = defineTool({
     brief: z.string().max(4000).optional().describe("The organiser's goal in their own words"),
   }),
   async handler(ctx, input) {
+    if (input.startsAt && input.endsAt && new Date(input.endsAt) < new Date(input.startsAt)) throw new ToolError("bad_dates", "The event cannot end before it starts");
     const number = await nextNumber(ctx.db, "EVT");
     const [row] = await ctx.db
       .insert(event)
@@ -137,7 +138,7 @@ export const eventPublicInfo = defineTool({
   input: z.object({ eventId: z.uuid() }),
   async handler(ctx, { eventId }) {
     const [row] = await ctx.db.select().from(event).where(eq(event.id, eventId));
-    if (!row || row.status === "draft" || row.status === "archived") throw new ToolError("not_found", "No such public event");
+    if (!row || row.status === "draft" || row.status === "archived" || row.origin === "outside") throw new ToolError("not_found", "No such public event");
     const sessions = await ctx.db
       .select({ title: eventSession.title, abstract: eventSession.abstract, track: eventSession.track, room: eventSession.room, startsAt: eventSession.startsAt, endsAt: eventSession.endsAt })
       .from(eventSession).where(eq(eventSession.eventId, eventId));
@@ -375,6 +376,13 @@ export const eventDelete = defineTool({
       ctx.db.select({ n: count() }).from(lead).where(eq(lead.eventId, eventId)),
     ]);
     if (guests.n + leads.n > 0) throw new ToolError("has_people", `This event has ${guests.n} guest(s) and ${leads.n} lead(s). Cancel it instead, so they are kept and told.`);
+    // Money records are never lost with an event: claims and their bills must be dealt with first.
+    const [[claims], [team]] = await Promise.all([
+      ctx.db.select({ n: count() }).from(expense).where(eq(expense.eventId, eventId)),
+      ctx.db.select({ n: count() }).from(eventMember).where(eq(eventMember.eventId, eventId)),
+    ]);
+    if (claims.n > 0) throw new ToolError("has_expenses", `This event has ${claims.n} expense claim(s). They and their bills would be lost, so it cannot be deleted. Archive it instead.`);
+    if (team.n > 0 && !ctx.principal.permissions.has("admin.manage")) throw new ToolError("has_team", "A team has been sent to this event. Only an admin can delete it.");
     await ctx.db.delete(event).where(eq(event.id, eventId));
     await ctx.emit("event.deleted", { eventId, number: row.number, name: row.name, hubspotRowId: row.hubspotRowId });
     return { deleted: true, number: row.number };

@@ -12,6 +12,22 @@ export async function withUnsubscribe(db: Db, contactId: string, body: string) {
   return { body: `${body}\n\n—\nTo stop receiving these emails: ${unsubscribeUrl}`, unsubscribeUrl };
 }
 
+/**
+ * Guardrail: a message written by an agent may link only to this site's own pages (a pass, the event page).
+ * Text an agent has read can try to make it send people elsewhere; this stops that even after a person approves in a hurry.
+ */
+export function agentLinkGuard(kind: string, body: string): void {
+  if (kind !== "agent") return;
+  const own = new URL(process.env.APP_URL ?? "http://localhost:3000").host;
+  for (const raw of body.match(/https?:\/\/[^\s<>"')]+/gi) ?? []) {
+    let host = "";
+    try {
+      host = new URL(raw).host;
+    } catch { /* not a real address */ }
+    if (host !== own) throw new ToolError("outside_link", "Agents may only link to this site's own pages. Take the link out, or ask a person to send it.");
+  }
+}
+
 export const messageSend = defineTool({
   name: "message.send",
   description:
@@ -29,6 +45,7 @@ export const messageSend = defineTool({
   async handler(ctx, input) {
     const [person] = await ctx.db.select().from(contact).where(eq(contact.id, input.contactId));
     if (!person) throw new ToolError("not_found", "No such contact");
+    agentLinkGuard(ctx.principal.kind, input.body);
     let recipient: string;
     if (input.channel === "email") {
       if (person.emailOptOutAt) throw new ToolError("no_consent", "This contact has unsubscribed from email");
@@ -71,6 +88,8 @@ export const campaignSend = defineTool({
     const [target] = await ctx.db.select().from(event).where(eq(event.id, input.eventId));
     if (!target) throw new ToolError("not_found", "No such event");
     if (input.channel === "email" && !input.subject) throw new ToolError("no_subject", "An email needs a subject");
+    if (target.status === "draft" || target.status === "archived") throw new ToolError("not_open", `This event is ${target.status}. Guests are messaged once it is live.`);
+    agentLinkGuard(ctx.principal.kind, input.body);
     // "Registered" means holding a place: people still deciding, waiting or cancelled are not reminded or updated.
     const segment = {
       all: inArray(registration.status, ["registered", "attended"]),

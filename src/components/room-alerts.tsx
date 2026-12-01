@@ -120,7 +120,8 @@ export function RoomAlerts() {
     };
   }, [slot]);
 
-  const shown = calls.filter((c) => !hidden.has(`${c.eventId}:${c.since}`) && !(path === `/rooms/${c.eventId}`));
+  void path;
+  const shown = calls.filter((c) => !hidden.has(`${c.eventId}:${c.since}`));
   if (!shown.length && !toasts.length && !askAlerts) return null;
   return (
     <div className="alerts" aria-live="polite">

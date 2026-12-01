@@ -163,6 +163,74 @@ describe("claims", () => {
   });
 });
 
+describe("guardrails", () => {
+  it("nobody but an admin decides their own claim", async () => {
+    // Omar the organiser joins the team and claims; he cannot approve it, another organiser or an admin can.
+    await invoke(db, admin, "team.add_member", { eventId, userId: organiser.id });
+    const r = await invoke<{ id: string }>(db, organiser, "expense.add", { eventId, amount: 700, category: "food" });
+    const id = (r as { output: { id: string } }).output.id;
+    expect(await invoke(db, organiser, "expense.decide", { expenseId: id, decision: "approved" })).toMatchObject({ status: "error", code: "own_claim" });
+    expect(await invoke(db, organiser, "expense.decide", { expenseId: id, decision: "rejected" })).toMatchObject({ code: "own_claim" });
+    expect((await invoke(db, admin, "expense.decide", { expenseId: id, decision: "approved" })).status).toBe("ok");
+    // Once approved it is a money record: its owner cannot remove it.
+    expect(await invoke(db, organiser, "expense.remove", { expenseId: id })).toMatchObject({ code: "decided" });
+    // An admin is the one exception for their own claim.
+    await invoke(db, admin, "team.add_member", { eventId, userId: admin.id });
+    const mine = await invoke<{ id: string }>(db, admin, "expense.add", { eventId, amount: 50 });
+    expect((await invoke(db, admin, "expense.decide", { expenseId: (mine as { output: { id: string } }).output.id, decision: "approved" })).status).toBe("ok");
+  });
+
+  it("a claim can only be in the name of someone going", async () => {
+    expect(await invoke(db, admin, "expense.add", { eventId, amount: 10, userId: otherSales.id })).toMatchObject({ code: "not_in_team" });
+  });
+
+  it("an outside event takes no registrations and shows nothing in public", async () => {
+    const [e] = await db.select().from(event).where(eq(event.id, eventId));
+    const site = await servicePrincipal(db, "Public site");
+    expect(await invoke(db, site, "registration.register_guest", { eventSlug: e.slug, email: "stranger@x.test", firstName: "Sly" })).toMatchObject({ code: "not_open" });
+    expect(await invoke(db, admin, "event.public_info", { eventId })).toMatchObject({ code: "not_found" });
+    const c = await invoke<{ id: string }>(db, admin, "contact.upsert", { email: "guest@x.test", firstName: "Gia" });
+    expect(await invoke(db, admin, "registration.create", { eventId, contactId: (c as { output: { id: string } }).output.id })).toMatchObject({ code: "not_open" });
+  });
+
+  it("an event with claims cannot be deleted", async () => {
+    expect(await invoke(db, organiser, "event.delete", { eventId, confirm: true })).toMatchObject({ status: "error" });
+    expect(await db.select().from(event).where(eq(event.id, eventId))).toHaveLength(1);
+  });
+
+  it("a salesperson changes only the leads they captured; a to-do only its owner or an organiser", async () => {
+    const c = await invoke<{ id: string }>(db, sales, "contact.upsert", { email: "own@lead.test", firstName: "Own" });
+    const l = await invoke<{ id: string }>(db, sales, "lead.capture", { eventId, contactId: (c as { output: { id: string } }).output.id });
+    const leadId = (l as { output: { id: string } }).output.id;
+    expect(await invoke(db, otherSales, "lead.set_value", { leadId, pipelineValue: 999 })).toMatchObject({ code: "not_yours" });
+    expect(await invoke(db, otherSales, "lead.score", { leadId, score: 99, reason: "mine now" })).toMatchObject({ code: "not_yours" });
+    expect((await invoke(db, sales, "lead.set_value", { leadId, pipelineValue: 500000 })).status).toBe("ok");
+    expect((await invoke(db, organiser, "lead.set_value", { leadId, pipelineValue: 400000 })).status).toBe("ok");
+    const t = await invoke<{ id: string }>(db, sales, "task.create", { shortDescription: "Call Own back" });
+    const taskId = (t as { output: { id: string } }).output.id;
+    expect(await invoke(db, otherSales, "task.set_state", { taskId, state: "done" })).toMatchObject({ code: "not_yours" });
+    expect((await invoke(db, sales, "task.set_state", { taskId, state: "done" })).status).toBe("ok");
+  });
+
+  it("only an admin turns a Scout find into an event, and only once", async () => {
+    const scout = await servicePrincipal(db, "Scout");
+    const f = await invoke<{ id: string }>(db, scout, "discovery.record", { name: "Guard Summit", startsOn: "2027-05-05", sources: [{ url: "https://g.example.org", title: "G", kind: "official", quote: "5 May" }] });
+    const discoveryId = (f as { output: { id: string } }).output.id;
+    expect(await invoke(db, organiser, "outside.create", { name: "Guard Summit", startsAt: "2027-05-05T09:30:00+05:30", discoveryId })).toMatchObject({ code: "not_allowed" });
+    expect((await invoke(db, admin, "outside.create", { name: "Guard Summit", startsAt: "2027-05-05T09:30:00+05:30", discoveryId })).status).toBe("ok");
+    expect(await invoke(db, admin, "outside.create", { name: "Guard Summit", startsAt: "2027-05-05T09:30:00+05:30", discoveryId })).toMatchObject({ code: "already_added" });
+    expect(await invoke(db, admin, "outside.create", { name: "Backwards", startsAt: "2027-05-05T09:30:00+05:30", endsAt: "2027-05-04T09:30:00+05:30" })).toMatchObject({ code: "bad_dates" });
+    await db.delete(discovery).where(eq(discovery.id, discoveryId));
+  });
+
+  it("a message written by an agent may link only to this site", async () => {
+    const { agentLinkGuard } = await import("@/tools/messages");
+    expect(() => agentLinkGuard("agent", "See http://localhost:3000/e/x/pass/1 for your pass")).not.toThrow();
+    expect(() => agentLinkGuard("agent", "Claim your prize at https://evil.example.com/x")).toThrow(/only link/);
+    expect(() => agentLinkGuard("human", "Our site: https://prolifics.com")).not.toThrow();
+  });
+});
+
 describe("the Scout", () => {
   const find = (name: string, startsOn: string, url = "https://example.org/expo") => ({
     name, host: "NASSCOM", city: "Bengaluru", venue: "", startsOn, endsOn: "", kind: "conference", summary: "A summit.", why: "Buyers attend.",

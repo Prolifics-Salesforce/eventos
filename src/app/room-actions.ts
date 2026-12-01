@@ -2,9 +2,9 @@
 
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, count, eq, gte, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { sysProperty } from "@/db/schema";
+import { sysProperty, task } from "@/db/schema";
 import { runScout, scoutEnabled, scoutRunInProgress, startScoutRun } from "@/agents/scout";
 import { deliverSoon } from "@/lib/deliver";
 import { can, requirePrincipal } from "@/lib/session";
@@ -161,6 +161,10 @@ export async function runScoutAction(form: FormData) {
   const db = await getDb();
   const busy = await scoutRunInProgress(db);
   if (busy) return go(`/scout?run=${busy.id}&notice=${encodeURIComponent("The Scout is already searching. Its results will appear here.")}`);
+  // Guardrail: each search costs money, so there is a ceiling on searches asked for by hand in a day.
+  const [{ n: today }] = await db.select({ n: count() }).from(task)
+    .where(and(eq(task.taskType, "agent_run"), gte(task.createdAt, new Date(Date.now() - 24 * 3600_000)), sql`${task.payload}->>'agent' = 'Scout'`, sql`${task.payload}->>'trigger' = 'manual'`));
+  if (today >= 15) return go("/scout?notice=" + encodeURIComponent("The Scout has run 15 searches in the last day, which is its limit. It will search again tomorrow morning."));
   const run = await startScoutRun(db, "manual", text(form, "ask"), me.id);
   if (!run) return go("/scout?notice=" + encodeURIComponent("The Scout could not start. Try again in a minute."));
   after(async () => {

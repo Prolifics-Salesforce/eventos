@@ -29,6 +29,10 @@ type LoopOptions = {
   maxSteps: number; runId?: string;
   onText?: (text: string) => Promise<void>;
   onTool?: (line: string) => Promise<void>;
+  /** Guardrail: fields forced onto every tool call, whatever the model asked for (the Concierge stays on its own event). */
+  pin?: Record<string, unknown>;
+  /** Guardrail: the most times each tool may be called in this conversation. */
+  maxCalls?: Record<string, number>;
 };
 
 /**
@@ -50,6 +54,7 @@ export async function runLoop(o: LoopOptions): Promise<{ finished: boolean; text
   const playbook = (await getProperty(o.db, "playbook"))?.trim();
   const system = playbook ? `${o.system}\n\nYour organisation's playbook. Follow it wherever it applies:\n${playbook}` : o.system;
   let text = "";
+  const used = new Map<string, number>();
   for (let step = 0; step < o.maxSteps; step++) {
     const reply = await o.model({ system, messages: o.messages, tools });
     o.messages.push({ role: "assistant", content: reply.content });
@@ -69,7 +74,14 @@ export async function runLoop(o: LoopOptions): Promise<{ finished: boolean; text
         results.push({ type: "tool_result", tool_use_id: call.id, content: "That tool is not available to you.", is_error: true });
         continue;
       }
-      const result = await invoke(o.db, o.agent, name, call.input, { runId: o.runId });
+      used.set(name, (used.get(name) ?? 0) + 1);
+      if (o.maxCalls?.[name] != null && used.get(name)! > o.maxCalls[name]) {
+        await o.onTool?.(`${name} → refused: used as often as it may be in one conversation`);
+        results.push({ type: "tool_result", tool_use_id: call.id, content: "You have already done that as often as you may in this conversation. Do not try again.", is_error: true });
+        continue;
+      }
+      const input = o.pin ? { ...(call.input as Record<string, unknown>), ...o.pin } : call.input;
+      const result = await invoke(o.db, o.agent, name, input, { runId: o.runId });
       const line =
         result.status === "ok" ? "done"
         : result.status === "pending_approval" ? `held for approval as ${result.approval.number}`

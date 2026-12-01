@@ -4,8 +4,19 @@ import type { Db } from "@/db/client";
 import { z } from "zod";
 import { contact, event, lead, registration, surveyResponse, sysJournal } from "@/db/schema";
 import { nextNumber } from "@/platform/numbers";
-import { defineTool, ToolError } from "@/platform/tools";
+import { defineTool, ToolError, type ToolContext } from "@/platform/tools";
 import { readAnswers } from "./events";
+
+/**
+ * A salesperson changes the score or the worth of the leads they captured themselves. Organisers and admins
+ * (who may change events) and agents may change any. Stops one person rewriting a colleague's numbers.
+ */
+async function mustOwnLead(ctx: ToolContext, leadId: string): Promise<void> {
+  if (ctx.principal.kind !== "human" || ctx.principal.permissions.has("event.write")) return;
+  const [row] = await ctx.db.select({ capturedBy: lead.capturedBy }).from(lead).where(eq(lead.id, leadId));
+  if (!row) throw new ToolError("not_found", "No such lead");
+  if (row.capturedBy !== ctx.principal.id) throw new ToolError("not_yours", "You can only change leads you captured yourself");
+}
 
 /** Whether a new guest gets a place or joins the waitlist. */
 async function placeFor(db: Db, eventId: string, capacity: number | null): Promise<"registered" | "waitlisted"> {
@@ -55,8 +66,10 @@ export const registrationCreate = defineTool({
       .from(registration)
       .where(and(eq(registration.eventId, input.eventId), eq(registration.contactId, input.contactId)));
     if (existing) return { ...existing, created: false };
-    const [parent] = await ctx.db.select({ id: event.id }).from(event).where(eq(event.id, input.eventId));
+    const [parent] = await ctx.db.select({ id: event.id, status: event.status, origin: event.origin }).from(event).where(eq(event.id, input.eventId));
     if (!parent) throw new ToolError("not_found", "No such event");
+    if (parent.origin === "outside") throw new ToolError("not_open", "An outside event has no guest list here. Send a team to it from its room instead.");
+    if (parent.status === "cancelled" || parent.status === "archived") throw new ToolError("not_open", `This event is ${parent.status}, so nobody can be added to it`);
     const [cap] = await ctx.db.select({ capacity: event.capacity }).from(event).where(eq(event.id, input.eventId));
     const status = input.status === "registered" ? await placeFor(ctx.db, input.eventId, cap.capacity) : input.status;
     const [row] = await ctx.db
@@ -80,6 +93,9 @@ export const registrationCheckIn = defineTool({
     if (row.checkedInAt) return { id: row.id, pin: row.pin, alreadyCheckedIn: true, vip: row.vip };
     if (row.status === "cancelled" || row.status === "declined") throw new ToolError("cancelled", "This guest cancelled or declined");
     if (row.status === "pending") throw new ToolError("not_approved", "This guest has not been approved yet");
+    if (row.status === "waitlisted") throw new ToolError("waitlisted", "This guest is on the waitlist and does not have a place");
+    const [at] = await ctx.db.select({ status: event.status }).from(event).where(eq(event.id, row.eventId));
+    if (at?.status === "cancelled" || at?.status === "archived") throw new ToolError("not_open", "This event is not running");
     const pin = String(randomInt(0, 1_000_000)).padStart(6, "0");
     await ctx.db
       .update(registration)
@@ -101,6 +117,9 @@ export const leadCapture = defineTool({
     answers: z.record(z.string(), z.unknown()).default({}),
   }),
   async handler(ctx, input) {
+    const [at] = await ctx.db.select({ status: event.status }).from(event).where(eq(event.id, input.eventId));
+    if (!at) throw new ToolError("not_found", "No such event");
+    if (at.status === "archived") throw new ToolError("not_open", "This event is archived, so no new leads can be added to it");
     const answers = await readAnswers(ctx.db, input.eventId, "lead", input.answers);
     const [row] = await ctx.db
       .insert(lead)
@@ -129,7 +148,8 @@ export const registrationRegisterGuest = defineTool({
   }),
   async handler(ctx, input) {
     const [target] = await ctx.db.select().from(event).where(eq(event.slug, input.eventSlug));
-    if (!target || target.status !== "live") throw new ToolError("not_open", "Registration is not open for this event");
+    // An outside event is the team's own note about someone else's event: it never takes registrations here.
+    if (!target || target.status !== "live" || target.origin === "outside") throw new ToolError("not_open", "Registration is not open for this event");
     const answers = await readAnswers(ctx.db, target.id, "registration", input.answers);
 
     // A stranger typing someone else's email must not be able to rewrite that person's record.
@@ -205,6 +225,7 @@ export const leadScore = defineTool({
   risk: "write",
   input: z.object({ leadId: z.uuid(), score: z.number().int().min(0).max(100), reason: z.string().min(3).max(600) }),
   async handler(ctx, { leadId, score, reason }) {
+    await mustOwnLead(ctx, leadId);
     const band = score >= 70 ? "hot" : score >= 40 ? "warm" : "cold";
     const [row] = await ctx.db
       .update(lead)
@@ -322,6 +343,7 @@ export const leadSetValue = defineTool({
   risk: "write",
   input: z.object({ leadId: z.uuid(), pipelineValue: z.number().int().min(0).max(1_000_000_000).nullable() }),
   async handler(ctx, { leadId, pipelineValue }) {
+    await mustOwnLead(ctx, leadId);
     const [row] = await ctx.db.update(lead).set({ pipelineValue, updatedBy: ctx.principal.id, updatedAt: new Date() }).where(eq(lead.id, leadId)).returning({ id: lead.id, eventId: lead.eventId });
     if (!row) throw new ToolError("not_found", "No such lead");
     await ctx.emit("lead.valued", { leadId, eventId: row.eventId, pipelineValue });
@@ -339,6 +361,7 @@ export const registrationApprove = defineTool({
     const [row] = await ctx.db.select({ r: registration, e: event }).from(registration).innerJoin(event, eq(event.id, registration.eventId)).where(eq(registration.id, registrationId));
     if (!row) throw new ToolError("not_found", "No such registration");
     if (row.r.status !== "pending") return { status: row.r.status, changed: false };
+    if (row.e.status === "cancelled" || row.e.status === "archived") throw new ToolError("not_open", `This event is ${row.e.status}, so nobody can be approved for it`);
     const status = await placeFor(ctx.db, row.e.id, row.e.capacity);
     await ctx.db.update(registration).set({ status, updatedBy: ctx.principal.id, updatedAt: new Date() }).where(eq(registration.id, registrationId));
     await ctx.emit("registration.created", { eventId: row.e.id, registrationId, contactId: row.r.contactId, status, approved: true });
@@ -404,6 +427,10 @@ export const registrationWalkIn = defineTool({
     const stamp = { updatedBy: ctx.principal.id, updatedAt: new Date() };
     const [existing] = await ctx.db.select().from(registration).where(and(eq(registration.eventId, eventId), eq(registration.contactId, person.id)));
     if (existing?.checkedInAt) return { id: existing.id, number: existing.number, pin: existing.pin, alreadyCheckedIn: true };
+    // The door cannot let in someone the team turned down, has not decided on, or who cancelled: that is the organisers' call.
+    if (existing && (existing.status === "pending" || existing.status === "declined" || existing.status === "cancelled")) {
+      throw new ToolError(existing.status === "pending" ? "not_approved" : "cancelled", existing.status === "pending" ? "This person asked to join and has not been approved yet. An organiser must approve them first." : "This person's place was cancelled or declined. An organiser must give them a place first.");
+    }
     const pin = String(randomInt(0, 1_000_000)).padStart(6, "0");
     const arrived = { status: "attended" as const, pin, checkedInAt: new Date(), checkedInBy: ctx.principal.id, ...stamp };
     const [row] = existing

@@ -15,7 +15,7 @@ const line = (name: string, value: string) => {
 /** The event as a calendar file that Google Calendar, Outlook and Apple Calendar all open. Public for a public event. */
 export async function GET(_request: Request, { params }: { params: Promise<{ slug: string }> }) {
   const [e] = await (await getDb()).select().from(event).where(eq(event.slug, (await params).slug));
-  if (!e || !e.startsAt || e.status === "draft" || e.status === "archived") return new Response("No such event.", { status: 404 });
+  if (!e || !e.startsAt || e.status === "draft" || e.status === "archived" || e.origin === "outside") return new Response("No such event.", { status: 404 });
   const end = e.endsAt ?? new Date(e.startsAt.getTime() + 3600_000);
   const url = `${appUrl()}/e/${e.slug}`;
   const body = [

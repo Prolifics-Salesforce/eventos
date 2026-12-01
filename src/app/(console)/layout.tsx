@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "@/components/slot";
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { event, task } from "@/db/schema";
 import { signOutAction } from "@/app/actions";
@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 /** Each screen and the permission a person needs to be shown it. The screen itself checks again. */
 const SCREENS: { href: string; label: string; icon: string; needs: Permission }[] = [
   { href: "/today", label: "Today", icon: "today", needs: "event.read" }, { href: "/events", label: "Events", icon: "events", needs: "event.read" },
-  { href: "/rooms", label: "Team rooms", icon: "rooms", needs: "team.join" }, { href: "/scout", label: "Scout", icon: "scout", needs: "scout.review" }, { href: "/inbox", label: "Inbox", icon: "inbox", needs: "approval.decide" },
+  { href: "/rooms", label: "Team rooms", icon: "rooms", needs: "team.join" }, { href: "/scout", label: "Scout", icon: "scout", needs: "scout.review" }, { href: "/inbox", label: "Approvals", icon: "inbox", needs: "approval.decide" },
   { href: "/insights", label: "Insights", icon: "insights", needs: "insights.read" }, { href: "/runs", label: "Agent runs", icon: "runs", needs: "agent.run" }, { href: "/agents", label: "Agents", icon: "agents", needs: "admin.manage" },
   { href: "/team", label: "Team", icon: "team", needs: "admin.manage" }, { href: "/activity", label: "Activity", icon: "activity", needs: "audit.read" }, { href: "/settings", label: "Settings", icon: "settings", needs: "admin.manage" },
 ];
@@ -32,7 +32,8 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
   const NAV = SCREENS.filter((s) => can(principal, s.needs));
   const db = await getDb();
   const [[waiting], runs, events] = await Promise.all([
-    db.select({ n: count() }).from(task).where(and(eq(task.taskType, "approval"), eq(task.state, "awaiting_approval"))),
+    // Agent actions and expense claims waiting for a decision, counted together on the Approvals menu item.
+    db.select({ n: sql<number>`(select count(*) from task where task_type = 'approval' and state = 'awaiting_approval')::int + ${can(principal, "team.manage") ? sql`(select count(*) from expense where status = 'claimed')::int` : sql`0`}` }).from(sql`(select 1) as one`),
     db.select({ id: task.id, payload: task.payload, state: task.state }).from(task).where(and(eq(task.taskType, "agent_run"), inArray(task.state, ["open", "in_progress"]))).orderBy(desc(task.createdAt)),
     db.select({ id: event.id, name: event.name, status: event.status }).from(event).orderBy(desc(event.createdAt)).limit(40),
   ]);
@@ -51,7 +52,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
     <SlotProvider slot={slot}>
     <div className="shell">
       <nav className="rail" aria-label="Main">
-        <Link href="/today" className="brand" title="Prolifics Events"><Brand /></Link>
+        <div className="rail-top"><Link href="/today" className="brand" title="Prolifics Events"><Brand /></Link><RailToggle /></div>
         <RailNav items={NAV.map((n) => ({ href: n.href, label: n.label, icon: n.icon, count: n.href === "/inbox" ? waiting.n : 0 }))} />
         <div className="foot small">
           <form action={signOutAction}><button className="link" type="submit">Sign out</button></form>

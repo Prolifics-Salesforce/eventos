@@ -15,7 +15,7 @@ export default async function Ask({ params, searchParams }: { params: Promise<{ 
   const { notice } = await searchParams;
   const db = await getDb();
   const [e] = await db.select().from(event).where(eq(event.slug, slug));
-  if (!e || e.status !== "live" || !agentsEnabled()) notFound();
+  if (!e || e.status !== "live" || e.origin === "outside" || !agentsEnabled()) notFound();
   const chat = (await cookies()).get("eventos_chat")?.value;
   const turns = chat && /^[0-9a-f-]{36}$/.test(chat) ? await conversation(db, chat) : [];
   return (

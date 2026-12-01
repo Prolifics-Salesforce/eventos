@@ -295,10 +295,19 @@ export async function maybeRunScoutToday(db: Db): Promise<ScoutRun | null> {
 
 /* ───────────── an event's banner, from its own page ───────────── */
 
-let fetchPage: (url: string) => Promise<Response> = (url) => fetch(url, {
-  redirect: "follow", signal: AbortSignal.timeout(7000),
-  headers: { "user-agent": "Mozilla/5.0 (compatible; ProlificsEventsScout/1.0)", accept: "text/html" },
-});
+/** Reads a page, following at most three redirects and checking each new address is an ordinary public one. */
+let fetchPage: (url: string) => Promise<Response> = async (url) => {
+  let at = url;
+  for (let hop = 0; hop < 4; hop++) {
+    const res = await fetch(at, { redirect: "manual", signal: AbortSignal.timeout(7000), headers: { "user-agent": "Mozilla/5.0 (compatible; ProlificsEventsScout/1.0)", accept: "text/html" } });
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!next) return res;
+    const to = publicHttps(new URL(next, at).toString());
+    if (!to) break;
+    at = to.toString();
+  }
+  return new Response(null, { status: 502 });
+};
 /** Tests swap in a stand-in. */
 export function setPageFetch(fn: typeof fetchPage): void {
   fetchPage = fn;

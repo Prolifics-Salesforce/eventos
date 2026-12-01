@@ -1,5 +1,5 @@
 import Link from "@/components/slot";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { can, requirePrincipal } from "@/lib/session";
 import { Denied } from "@/components/denied";
@@ -11,10 +11,12 @@ import { LiveRefresh } from "@/components/live-refresh";
 
 export default async function Runs({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const { notice } = await searchParams;
-  if (!can(await requirePrincipal(), "agent.run")) return <Denied title="Agent runs" />;
+  const me = await requirePrincipal();
+  if (!can(me, "agent.run")) return <Denied title="Agent runs" />;
   const db = await getDb();
+  // What the Scout searched for and found is for admins, like the finds themselves.
   const rows = await db.select({ t: task, eventName: event.name }).from(task).leftJoin(event, eq(event.id, task.eventId))
-    .where(eq(task.taskType, "agent_run")).orderBy(desc(task.createdAt)).limit(100);
+    .where(and(eq(task.taskType, "agent_run"), can(me, "scout.review") ? undefined : sql`coalesce(${task.payload}->>'agent', '') <> 'Scout'`)).orderBy(desc(task.createdAt)).limit(100);
   const busy = rows.some(({ t }) => t.state === "open" || t.state === "in_progress");
   return (
     <>

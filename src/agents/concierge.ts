@@ -42,7 +42,10 @@ export async function askConcierge(db: Db, eventId: string, conversationId: stri
   await db.insert(sysJournal).values({ tableName: "concierge", recordId: conversationId, kind: "comment", body: text });
   let answer: string;
   try {
-    const outcome = await runLoop({ db, agent, model, system: CONCIERGE.system, messages, toolNames: CONCIERGE.tools, maxSteps: 4 });
+    const outcome = await runLoop({ db, agent, model, system: CONCIERGE.system, messages, toolNames: CONCIERGE.tools, maxSteps: 4,
+      // Whatever a guest types, the Concierge reads only this event and hands the team at most one to-do, addressed to nobody in particular.
+      pin: { eventId, assignedTo: undefined, leadId: undefined }, maxCalls: { "task.create": 1 },
+    });
     answer = outcome.text || "I could not find that. I have passed your question to the organisers.";
   } catch (error) {
     console.error("[concierge]", error);

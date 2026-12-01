@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { slotPrefix } from "@/lib/slot";
 import { useSlot } from "./slot";
 
@@ -39,6 +40,8 @@ export function RoomCall({ eventId, autoJoin }: { eventId: string; autoJoin?: "v
   const [problem, setProblem] = useState<string | null>(null);
   const [big, setBig] = useState(false);
   const [needsTap, setNeedsTap] = useState(false);
+  const [since, setSince] = useState(0);
+  const [tick, setTick] = useState(0);
   const self = useRef<HTMLVideoElement>(null);
   const live = useRef<{
     me: string; stream: MediaStream; pcs: Map<string, RTCPeerConnection>; names: Map<string, string>;
@@ -227,6 +230,8 @@ export function RoomCall({ eventId, autoJoin }: { eventId: string; autoJoin?: "v
     setCameraOn(video);
     setMuted(false);
     setPhase("in");
+    setBig(true);
+    setSince(Date.now());
     void poll();
   }
 
@@ -279,6 +284,14 @@ export function RoomCall({ eventId, autoJoin }: { eventId: string; autoJoin?: "v
     setCameraOn(!cameraOn);
   }
 
+  // The call clock: redraws once a second while on a call.
+  useEffect(() => {
+    if (phase !== "in") return;
+    const t = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [phase]);
+  void tick;
+
   if (phase !== "in") {
     return (
       <div className="call idle">
@@ -299,29 +312,78 @@ export function RoomCall({ eventId, autoJoin }: { eventId: string; autoJoin?: "v
     );
   }
 
-  return (
-    <div className={`call in ${big ? "big" : ""}`}>
-      <div className="call-top">
-        <span><span className="live-dot" />{remotes.length ? `On a call with ${remotes.map((r) => r.name.split(" ")[0]).join(", ")}` : "Waiting for the team"}</span>
-        <button type="button" className="link" onClick={() => setBig(!big)}>{big ? "Make smaller" : "Full screen"}</button>
-      </div>
-      {needsTap && <button type="button" className="ghost" onClick={() => { document.querySelectorAll<HTMLVideoElement>(".call video").forEach((v) => void v.play().catch(() => {})); setNeedsTap(false); }}>Tap to hear the call</button>}
-      <div className={`call-grid n${Math.min(remotes.length + 1, 6)}`}>
-        <div className="tile me">
-          {hasVideo && cameraOn ? <video ref={self} autoPlay playsInline muted /> : <span className="tile-face">You</span>}
-          <span className="tile-name">You{muted ? " · muted" : ""}</span>
+  const secs = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const people = remotes.length + 1;
+  const withWho = remotes.length ? remotes.map((r) => r.name.split(" ")[0]).join(", ") : "Waiting for the team";
+
+  // The call is drawn at the top of the page, above everything, so no panel can cover or squeeze it.
+  const stage = (
+    <div className={`callx ${big ? "open" : "min"}`} role="dialog" aria-label="Team call">
+      <div className="callx-stage">
+        <header className="callx-head">
+          <span className="callx-title"><span className="live-dot" /><b>{hasVideo || remotes.some((r) => r.stream?.getVideoTracks().length) ? "Video call" : "Voice call"}</b><em>{clock}</em><span className="callx-count">{people} {people === 1 ? "person" : "people"}</span></span>
+          <button type="button" className="callx-ghost" onClick={() => setBig(false)} title="Keep the call going and go back to the room">
+            <Ico d="M5 12.500h10M10 15.500l-3-3 3-3" /> Back to the room
+          </button>
+        </header>
+        {needsTap && <button type="button" className="callx-tap" onClick={() => { document.querySelectorAll<HTMLVideoElement>(".callx video").forEach((v) => void v.play().catch(() => {})); setNeedsTap(false); }}>Tap here to hear the call</button>}
+        <div className={`callx-grid n${Math.min(people, 6)}`}>
+          {remotes.map((r) => <RemoteTile key={r.peer} remote={r} onBlocked={() => setNeedsTap(true)} />)}
+          {remotes.length === 0 && (
+            <div className="callx-calling"><span className="callx-pulse" aria-hidden /><span><b>Calling the team…</b> Everyone in this room has been alerted and can join with one click.</span></div>
+          )}
+          <div className={`callx-tile self ${remotes.length ? "pip" : ""}`}>
+            {hasVideo && cameraOn ? <video ref={self} autoPlay playsInline muted /> : <span className="callx-face">You</span>}
+            <span className="callx-name">You{muted ? " · muted" : ""}</span>
+          </div>
         </div>
-        {remotes.map((r) => <RemoteTile key={r.peer} remote={r} onBlocked={() => setNeedsTap(true)} />)}
-        {remotes.length === 0 && <div className="tile waiting"><span className="small muted">Waiting for the team to join…</span></div>}
+        {problem && <p className="callx-problem">{problem}</p>}
+        <div className="callx-bar">
+          <button type="button" className={`callx-btn ${muted ? "off" : ""}`} onClick={toggleMute} aria-pressed={muted} title={muted ? "Unmute" : "Mute"}>
+            {muted ? <Ico d="M4 4l12 12M8 5.500a2 2 0 0 1 4 0v3.500M12 11.300a2 2 0 0 1-4-.800V9M5.500 10a4.500 4.500 0 0 0 7.300 3.500M14.500 10v.500M10 14.500v2.500" /> : <Ico d="M10 3.500a2 2 0 0 1 2 2v4.500a2 2 0 0 1-4 0V5.500a2 2 0 0 1 2-2zM5.500 10a4.500 4.500 0 0 0 9 0M10 14.500v2.500" />}
+            <span>{muted ? "Unmute" : "Mute"}</span>
+          </button>
+          {hasVideo && (
+            <button type="button" className={`callx-btn ${cameraOn ? "" : "off"}`} onClick={toggleCamera} aria-pressed={!cameraOn} title={cameraOn ? "Turn the camera off" : "Turn the camera on"}>
+              {cameraOn ? <Ico d="M3.500 6.500h8a1.500 1.500 0 0 1 1.500 1.500v4a1.500 1.500 0 0 1-1.500 1.500h-8A1.500 1.500 0 0 1 2 12V8a1.500 1.500 0 0 1 1.500-1.500zM13 9l4.500-2.500v7L13 11" /> : <Ico d="M4 4l12 12M13 9l4.500-2.500v7L13 11M11.500 13.500h-8A1.500 1.500 0 0 1 2 12V8a1.500 1.500 0 0 1 1.500-1.500" />}
+              <span>Camera</span>
+            </button>
+          )}
+          <button type="button" className="callx-btn leave" onClick={leave} title="Leave the call">
+            <Ico d="M3 11.500c0-1 .5-2 1.500-2.500 3.500-1.600 7.500-1.600 11 0 1 .500 1.500 1.500 1.500 2.500v1a1 1 0 0 1-1.200 1l-2.300-.500a1 1 0 0 1-.800-1v-1.300a8 8 0 0 0-5.400 0V12a1 1 0 0 1-.800 1l-2.300.500A1 1 0 0 1 3 12.500z" />
+            <span>Leave</span>
+          </button>
+        </div>
       </div>
-      <div className="call-actions">
-        <button type="button" onClick={toggleMute} aria-pressed={muted}>{muted ? "Unmute" : "Mute"}</button>
-        {hasVideo && <button type="button" onClick={toggleCamera} aria-pressed={!cameraOn}>{cameraOn ? "Camera off" : "Camera on"}</button>}
-        <button type="button" className="danger" onClick={leave}>Leave call</button>
+      <div className="callx-mini">
+        <button type="button" className="callx-mini-main" onClick={() => setBig(true)} title="Open the call">
+          <span className="live-dot" /><b>On a call</b><em>{clock}</em><span className="who">{withWho}</span>
+        </button>
+        <button type="button" className={`callx-dot ${muted ? "off" : ""}`} onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
+          {muted ? <Ico d="M4 4l12 12M8 5.500a2 2 0 0 1 4 0v3.500M12 11.300a2 2 0 0 1-4-.800V9M5.500 10a4.500 4.500 0 0 0 7.300 3.500M10 14.500v2.500" /> : <Ico d="M10 3.500a2 2 0 0 1 2 2v4.500a2 2 0 0 1-4 0V5.500a2 2 0 0 1 2-2zM5.500 10a4.500 4.500 0 0 0 9 0M10 14.500v2.500" />}
+        </button>
+        <button type="button" className="callx-dot leave" onClick={leave} aria-label="Leave the call" title="Leave the call">
+          <Ico d="M3 11.500c0-1 .5-2 1.500-2.500 3.500-1.600 7.500-1.600 11 0 1 .500 1.500 1.500 1.500 2.500v1a1 1 0 0 1-1.200 1l-2.300-.500a1 1 0 0 1-.800-1v-1.300a8 8 0 0 0-5.400 0V12a1 1 0 0 1-.800 1l-2.300.500A1 1 0 0 1 3 12.500z" />
+        </button>
       </div>
-      {problem && <p className="small chat-problem">{problem}</p>}
     </div>
   );
+
+  return (
+    <div className="call oncall">
+      <div className="call-who"><span className="live-dot" /><span><b>You are on the call</b> · {clock}</span></div>
+      <div className="call-actions">
+        <button className="primary" type="button" onClick={() => setBig(true)}>Open the call</button>
+        <button type="button" className="danger" onClick={leave}>Leave</button>
+      </div>
+      {typeof document !== "undefined" && createPortal(stage, document.body)}
+    </div>
+  );
+}
+
+function Ico({ d }: { d: string }): ReactNode {
+  return <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
 }
 
 function RemoteTile({ remote, onBlocked }: { remote: Remote; onBlocked: () => void }) {
@@ -351,10 +413,10 @@ function RemoteTile({ remote, onBlocked }: { remote: Remote; onBlocked: () => vo
   }, [remote.stream]);
   const connecting = remote.state !== "connected";
   return (
-    <div className="tile">
+    <div className={`callx-tile ${connecting ? "connecting" : ""}`}>
       <video ref={ref} autoPlay playsInline style={{ display: showsVideo ? "block" : "none" }} />
-      {!showsVideo && <span className="tile-face">{initials(remote.name)}</span>}
-      <span className="tile-name">{remote.name}{connecting ? " · connecting" : ""}</span>
+      {!showsVideo && <span className="callx-face">{initials(remote.name)}</span>}
+      <span className="callx-name">{remote.name}{connecting ? " · connecting…" : ""}</span>
     </div>
   );
 }

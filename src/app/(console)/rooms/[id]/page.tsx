@@ -67,6 +67,7 @@ export default async function Room({ params, searchParams }: { params: Promise<{
   const [e] = await db.select().from(event).where(eq(event.id, id));
   if (!e) return <Denied title="Team room" />;
   const manages = access === "manager";
+  const isAdmin = can(me, "admin.manage");
 
   const [team, spends, plan, leads, chat] = await Promise.all([
     db.select({ m: eventMember, name: sysUser.name }).from(eventMember).innerJoin(sysUser, eq(sysUser.id, eventMember.userId)).where(eq(eventMember.eventId, id)).orderBy(asc(eventMember.addedAt)),
@@ -104,7 +105,9 @@ export default async function Room({ params, searchParams }: { params: Promise<{
     hot: leads.filter((l) => l.l.capturedBy === userId && l.l.band === "hot").length,
   });
   const topSpend = Math.max(1, ...team.map((t) => perPerson(t.m.userId).spent), ...byCategory.map((b) => b.total));
-  const pipeline = leads.reduce((t, l) => t + (l.l.pipelineValue ?? 0), 0);
+  // Money that leads could be worth is shown to those who may see insights, as everywhere else.
+  const seesMoney = can(me, "insights.read");
+  const pipeline = seesMoney ? leads.reduce((t, l) => t + (l.l.pipelineValue ?? 0), 0) : 0;
   const hot = leads.filter((l) => l.l.band === "hot").length;
   const warm = leads.filter((l) => l.l.band === "warm").length;
   const costPerLead = leads.length && spent ? Math.round(spent / leads.length) : null;
@@ -287,15 +290,16 @@ export default async function Room({ params, searchParams }: { params: Promise<{
                 <b className="claim-amount">{money(x.amount, cur)}</b>
                 <span className={`pill st-${x.status}`}>{STATUS_LABEL[x.status]}</span>
                 <div className="claim-acts">
-                  {manages && x.status !== "approved" && <form action={decideExpenseAction}>{hidden}<input type="hidden" name="expenseId" value={x.id} /><input type="hidden" name="decision" value="approved" /><button className="mini ok" type="submit">Approve</button></form>}
-                  {manages && x.status === "claimed" && (
+                  {manages && (x.userId !== me.id || isAdmin) && x.status !== "approved" && <form action={decideExpenseAction}>{hidden}<input type="hidden" name="expenseId" value={x.id} /><input type="hidden" name="decision" value="approved" /><button className="mini ok" type="submit">Approve</button></form>}
+                  {manages && (x.userId !== me.id || isAdmin) && x.status === "claimed" && (
                     <details className="turn-down">
                       <summary className="mini">Turn down</summary>
                       <form action={decideExpenseAction}>{hidden}<input type="hidden" name="expenseId" value={x.id} /><input type="hidden" name="decision" value="rejected" /><input name="note" maxLength={300} placeholder="Why (the person sees this)" aria-label="Why it is turned down" /><button className="mini" type="submit">Turn down</button></form>
                     </details>
                   )}
-                  {manages && x.status !== "claimed" && <form action={decideExpenseAction}>{hidden}<input type="hidden" name="expenseId" value={x.id} /><input type="hidden" name="decision" value="claimed" /><button className="link" type="submit">Undo</button></form>}
-                  {(manages || (x.userId === me.id && x.status === "claimed")) && <form action={removeExpenseAction}>{hidden}<input type="hidden" name="expenseId" value={x.id} /><button className="link" type="submit">Remove</button></form>}
+                  {manages && x.userId === me.id && !isAdmin && x.status === "claimed" && <span className="small faint">Someone else must decide your own claim</span>}
+                  {manages && (x.userId !== me.id || isAdmin) && x.status !== "claimed" && <form action={decideExpenseAction}>{hidden}<input type="hidden" name="expenseId" value={x.id} /><input type="hidden" name="decision" value="claimed" /><button className="link" type="submit">Undo</button></form>}
+                  {((x.status === "claimed" && (manages || x.userId === me.id)) || (isAdmin && x.userId !== me.id)) && <form action={removeExpenseAction}>{hidden}<input type="hidden" name="expenseId" value={x.id} /><button className="link" type="submit">Remove</button></form>}
                 </div>
               </div>
             );
@@ -346,12 +350,12 @@ export default async function Room({ params, searchParams }: { params: Promise<{
               {l.notes && <p>{l.notes.length > 220 ? `${l.notes.slice(0, 220)}…` : l.notes}</p>}
               <footer>
                 <span className="small muted">Met by {by ?? "the team"} · {fmt(l.createdAt, { day: "numeric", month: "short" })}</span>
-                {can(me, "lead.write") ? (
+                {can(me, "lead.write") && (manages || l.capturedBy === me.id) ? (
                   <form action={leadValueAction} className="worth">
                     {hidden}<input type="hidden" name="leadId" value={l.id} /><input type="hidden" name="returnTo" value={`/rooms/${id}?tab=met`} />
                     <input name="pipelineValue" type="number" min={0} defaultValue={l.pipelineValue ?? ""} placeholder={`Worth, ${cur}`} aria-label={`What ${c.firstName} could be worth`} /><button className="link" type="submit">Save</button>
                   </form>
-                ) : l.pipelineValue ? <b>{money(l.pipelineValue, cur)}</b> : null}
+                ) : seesMoney && l.pipelineValue ? <b>{money(l.pipelineValue, cur)}</b> : null}
               </footer>
             </article>
           ))}

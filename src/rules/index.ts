@@ -3,8 +3,8 @@
  * A rule changes nothing itself: it calls a tool as the System account, so it
  * gets the same checks and the same audit row as anyone else.
  */
-import { eq } from "drizzle-orm";
-import { event, registration } from "@/db/schema";
+import { and, eq, sql } from "drizzle-orm";
+import { event, registration, task } from "@/db/schema";
 import { agentsEnabled } from "@/agents/model";
 import { subscribe } from "@/platform/events";
 import { servicePrincipal } from "@/platform/seed";
@@ -79,6 +79,9 @@ if (!holder.__eventosRules) {
   subscribe("lead.captured", async (db, e) => {
     if (!agentsEnabled()) return;
     const { eventId, leadId } = e.payload as Record<string, string>;
+    // Events are delivered at least once; a lead is still handed over only once.
+    const [already] = await db.select({ id: task.id }).from(task).where(and(eq(task.taskType, "agent_run"), sql`${task.payload}->>'goal' like ${`%${leadId}%`}`)).limit(1);
+    if (already) return;
     const system = await servicePrincipal(db, "System");
     await invoke(db, system, "agent.run", { agent: "Lead Intelligence", eventId, goal: `Score lead ${leadId} and draft a follow-up to the contact.` });
   });

@@ -12,10 +12,12 @@ import { ago, initials, stepLabel } from "@/lib/describe";
 export default async function Run({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  if (!can(await requirePrincipal(), "agent.run")) return <Denied title="Agent runs" />;
+  const me = await requirePrincipal();
+  if (!can(me, "agent.run")) return <Denied title="Agent runs" />;
   const db = await getDb();
   const [run] = await db.select().from(task).where(and(eq(task.id, id), eq(task.taskType, "agent_run")));
   if (!run) notFound();
+  if ((run.payload as { agent?: string }).agent === "Scout" && !can(me, "scout.review")) return <Denied title="Agent runs" />;
   const [steps, calls] = await Promise.all([
     db.select().from(sysJournal).where(and(eq(sysJournal.tableName, "task"), eq(sysJournal.recordId, id))).orderBy(asc(sysJournal.id)),
     db.select().from(sysAudit).where(eq(sysAudit.runId, id)),
@@ -40,7 +42,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
       </div>
       {working && <div className="notice good"><span className="dot mint live" style={{ display: "inline-block", marginRight: 10 }} />Working. This page updates on its own.</div>}
       {payload.error && <div className="notice">{payload.error}</div>}
-      {held > 0 && <div className="notice quiet" style={{ borderColor: "var(--amber)", color: "var(--amber)" }}>{held} {held === 1 ? "action is" : "actions are"} waiting for your decision in the <Link href="/inbox">Inbox</Link>.</div>}
+      {held > 0 && <div className="notice quiet" style={{ borderColor: "var(--amber)", color: "var(--amber)" }}>{held} {held === 1 ? "action is" : "actions are"} waiting for your decision in the <Link href="/inbox">Approvals</Link>.</div>}
       <section className="section" style={{ maxWidth: 720 }}>
           <h2>What it did <small>{calls.length} {calls.length === 1 ? "action" : "actions"}</small></h2>
           {steps.length === 0 ? <div className="empty">{working ? "Starting…" : "Nothing was recorded."}</div> : (
