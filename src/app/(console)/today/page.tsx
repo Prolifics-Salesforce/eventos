@@ -43,16 +43,30 @@ export default async function Today() {
   }
   const live = events.filter((x) => x.e.status === "live").length;
 
-  // The season: from a week ago to the furthest event, at least six weeks out.
-  const dated = events.filter((x) => x.e.startsAt);
+  // The season: from a week ago to the furthest event, at least six weeks out. Cancelled events stay off it.
+  const dated = events.filter((x) => x.e.startsAt && x.e.status !== "cancelled" && !x.e.unlistedAt);
   const from = now - 7 * DAY;
   const to = Math.max(now + 42 * DAY, ...dated.map((x) => x.e.startsAt!.getTime() + 5 * DAY));
-  const at = (t: number) => `${Math.min(97, Math.max(3, ((t - from) / (to - from)) * 100))}%`;
+  const pct = (t: number) => Math.min(97, Math.max(3, ((t - from) / (to - from)) * 100));
+  const at = (t: number) => `${pct(t)}%`;
   const months = [];
   for (let d = new Date(from); d.getTime() < to; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
     const first = new Date(d.getFullYear(), d.getMonth() + 1, 1);
     if (first.getTime() < to) months.push(first);
   }
+  // Events whose dots would touch on the line share one dot that says how many there are.
+  const clusters: { left: number; items: typeof dated }[] = [];
+  for (const x of dated) {
+    const p = pct(x.e.startsAt!.getTime());
+    const last = clusters.at(-1);
+    if (last && p - last.left < 2.5) last.items.push(x);
+    else clusters.push({ left: p, items: [x] });
+  }
+  const day = (d: Date) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: DEFAULT_TIMEZONE }).format(d);
+  // The next few events from today on: the names live here, in cards, not crowded onto the line.
+  const startOfToday = now - (now % DAY);
+  const next = dated.filter((x) => x.e.startsAt!.getTime() >= startOfToday).slice(0, 6);
+  const tile = (d: Date, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { ...opts, timeZone: DEFAULT_TIMEZONE }).format(d);
 
   return (
     <>
@@ -68,15 +82,35 @@ export default async function Today() {
       </div>
 
       {dated.length > 0 && (
-        <div className="season" aria-label="Events over time">
-          <div className="today" style={{ left: at(now) }}><span>Today</span></div>
-          {months.map((m) => <span key={m.getTime()} className="tick" style={{ left: at(m.getTime()) }}>{new Intl.DateTimeFormat("en-IN", { month: "short" }).format(m)}</span>)}
-          {dated.map(({ e, guests }, i) => (
-            <Link key={e.id} href={`/events/${e.id}`} className={e.status} style={{ left: at(e.startsAt!.getTime()), ["--stem" as string]: `${16 + (i % 3) * 40}px` }}>
-              <b>{e.name}</b><span>{countdown(e.startsAt, now)} · {guests} registered</span><i />
-            </Link>
-          ))}
-        </div>
+        <section className="section">
+          <h2>Coming up <small>{dated.length} on the calendar</small></h2>
+          <div className="season" aria-label="Events over time">
+            <div className="line" />
+            <div className="today" style={{ left: at(now) }}><span>Today</span></div>
+            {months.filter((m) => Math.abs(pct(m.getTime()) - pct(now)) > 4).map((m) => <span key={m.getTime()} className="tick" style={{ left: at(m.getTime()) }}>{new Intl.DateTimeFormat("en-IN", { month: "short" }).format(m)}</span>)}
+            {clusters.map((c) => c.items.length === 1 ? (
+              <Link key={c.items[0].e.id} href={`/events/${c.items[0].e.id}`} className={`dot ${c.items[0].e.status}`} style={{ left: `${c.left}%` }}
+                title={`${c.items[0].e.name} · ${day(c.items[0].e.startsAt!)} · ${c.items[0].guests} registered`} aria-label={c.items[0].e.name} />
+            ) : (
+              <Link key={c.items[0].e.id} href="/events" className="dot many" style={{ left: `${c.left}%` }}
+                title={c.items.map((x) => `${x.e.name} · ${day(x.e.startsAt!)}`).join(" | ")} aria-label={`${c.items.length} events`}>{c.items.length}</Link>
+            ))}
+          </div>
+          {next.length > 0 && (
+            <div className="upnext">
+              {next.map(({ e, guests }) => (
+                <Link key={e.id} href={`/events/${e.id}`} className="upcard">
+                  <span className="date"><small>{tile(e.startsAt!, { month: "short" })}</small><b>{tile(e.startsAt!, { day: "numeric" })}</b></span>
+                  <span className="what">
+                    <b>{e.name}</b>
+                    <span>{countdown(e.startsAt, now)} · {guests} registered</span>
+                    <span className="tags"><span className={`pill ${e.status}`}>{e.status}</span>{e.origin === "hubspot" && <span className="pill">from HubSpot</span>}</span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {mine.length > 0 && (

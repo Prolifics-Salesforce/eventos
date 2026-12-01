@@ -28,7 +28,8 @@ const COLUMNS = [
   { id: 12, name: "type", label: "Type", type: "SELECT", options: [{ id: 1, name: "Event" }, { id: 2, name: "Webinar" }] },
 ];
 const hub = { rows: new Map<string, FakeRow>(), nextId: 1000, publishes: 0, calls: [] as string[], failWith: 0, clock: Date.now() };
-const tick = () => new Date((hub.clock += 1_000)).toISOString();
+/** HubSpot's clock: real time, always moving forward between calls, as the real service's does. */
+const tick = () => new Date((hub.clock = Math.max(hub.clock + 1_000, Date.now()))).toISOString();
 /** Someone editing the table in HubSpot. */
 const editInHubSpot = (id: string, values: Record<string, unknown>) => {
   const row = hub.rows.get(id)!;

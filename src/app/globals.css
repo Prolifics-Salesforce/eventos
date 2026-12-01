@@ -222,13 +222,23 @@ details.add > form, details.add > div { padding: 20px; animation: rise 0.2s ease
 .feed time { margin-left: auto; color: var(--faint); font-size: 13px; white-space: nowrap; padding-left: 10px; }
 
 /* The season: every event on one line of time */
-.season { position: relative; height: 178px; margin: 10px 0 46px; border-bottom: 1px solid var(--rule); }
-.season .today { position: absolute; bottom: -1px; height: 12px; width: 2px; background: var(--amber); border-radius: 2px; } .season .today span { position: absolute; bottom: -24px; left: -18px; font-size: 12px; color: var(--amber); }
-.season a { position: absolute; bottom: 0; transform: translateX(-50%); display: grid; justify-items: center; color: var(--ink); width: max-content; max-width: 230px; text-align: center; }
-.season a::after { content: ""; width: 1px; background: var(--rule); height: var(--stem, 18px); } .season a i { order: 3; width: 11px; height: 11px; border-radius: 50%; background: var(--iris); margin-bottom: -6px; border: 2px solid var(--night); }
-.season a.live i { background: var(--mint); box-shadow: 0 0 0 5px color-mix(in srgb, var(--mint) 20%, transparent); } .season a.draft i { background: var(--night); border-color: var(--faint); }
-.season a b { font: 600 14px/1.2 var(--display); } .season a span { font-size: 12px; color: var(--dim); margin-bottom: 6px; } .season a:hover { text-decoration: none; } .season a:hover b { color: var(--iris); }
-.season .tick { position: absolute; bottom: -42px; font-size: 12px; color: var(--faint); transform: translateX(-50%); }
+/* The season: a quiet line of dots, one per event (or one counted dot for events too close to tell apart). Names live in the cards below. */
+.season { position: relative; height: 54px; margin: 4px 0 18px; }
+.season .line { position: absolute; left: 0; right: 0; top: 18px; height: 2px; border-radius: 2px; background: var(--rule-soft); }
+.season .today { position: absolute; top: 9px; height: 20px; width: 2px; background: var(--amber); border-radius: 2px; } .season .today span { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); font-size: 11.5px; font-weight: 600; color: var(--amber); white-space: nowrap; }
+.season .tick { position: absolute; top: 30px; font-size: 11.5px; color: var(--faint); transform: translateX(-50%); }
+.season .dot { position: absolute; top: 19px; transform: translate(-50%, -50%); width: 12px; height: 12px; border-radius: 50%; background: var(--iris); border: 2px solid var(--night); box-shadow: 0 0 0 1px var(--rule); transition: transform 0.15s; }
+.season .dot:hover { transform: translate(-50%, -50%) scale(1.35); text-decoration: none; }
+.season .dot.live { background: var(--mint); box-shadow: 0 0 0 4px color-mix(in srgb, var(--mint) 22%, transparent); } .season .dot.draft { background: var(--night); border-color: var(--faint); } .season .dot.closed { background: var(--faint); }
+.season .dot.many { width: 22px; height: 22px; display: grid; place-items: center; font: 700 11px/1 var(--text); color: #fff; background: var(--iris); border: 2px solid var(--night); }
+/* The next few events as cards: date tile, name, when and how many. */
+.upnext { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.upcard { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-m); background: var(--deck); border: 1px solid var(--rule-soft); color: var(--ink); transition: border-color 0.15s, transform 0.15s; }
+.upcard:hover { text-decoration: none; border-color: var(--iris); transform: translateY(-2px); }
+.upcard .date { flex: none; width: 46px; padding: 6px 0; border-radius: 10px; text-align: center; background: color-mix(in srgb, var(--iris) 12%, transparent); display: grid; line-height: 1.05; }
+.upcard .date small { font: 700 10.5px/1.2 var(--text); letter-spacing: 0.08em; text-transform: uppercase; color: var(--iris); } .upcard .date b { font: 700 20px/1.1 var(--display); color: var(--ink); }
+.upcard .what { display: grid; gap: 3px; min-width: 0; } .upcard .what b { font: 600 14px/1.25 var(--display); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.upcard .what > span { font-size: 12px; color: var(--dim); } .upcard .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 3px; } .upcard .tags .pill { font-size: 11px; padding: 2px 8px; }
 
 /* A poster: the picture an event is known by. Its own image, or one drawn from its hue. */
 .poster { position: relative; aspect-ratio: 1 / 1; border-radius: var(--r-l); overflow: hidden; display: grid; align-content: end; padding: 22px; color: #fff; isolation: isolate;
@@ -300,7 +310,7 @@ details.add > form, details.add > div { padding: 20px; animation: rise 0.2s ease
   .rail { position: fixed; z-index: 40; left: 10px; right: 10px; bottom: 10px; top: auto; height: auto; margin: 0; padding: 6px; flex-direction: row; justify-content: space-around; gap: 0; border-radius: 22px; }
   .rail .brand, .rail .foot { display: none; } .rail a.nav { padding: 10px 9px; border-radius: 16px; } .rail a.nav span.label { display: none; }
   .rail a.nav .count { position: absolute; top: 2px; right: 0; margin: 0; font-size: 10px; line-height: 15px; padding: 0 5px; }
-  .topbar { padding: 14px 16px 0; gap: 10px; } .page { padding: 20px 16px 40px; } .cols { grid-template-columns: 1fr; gap: 8px; } .season { display: none; }
+  .topbar { padding: 14px 16px 0; gap: 10px; } .page { padding: 20px 16px 40px; } .cols { grid-template-columns: 1fr; gap: 8px; } .season { display: none; } .upnext { grid-template-columns: 1fr; }
   .rowlink, .rowitem { grid-template-columns: 64px minmax(0, 1fr); } .rowlink > :last-child, .rowitem > :last-child { grid-column: 2; }
   .status.wide, .me a.chip span:not(.avatar):not(.pill) { display: none; } .me a.chip { padding: 5px; } .cmd kbd { display: none; } .cmd input { padding-right: 18px; }
   .evt { grid-template-columns: 1fr; gap: 24px; padding: 20px 16px 60px; } .evt .side { position: static; } .evt .side .poster { max-width: 340px; margin: 0 auto; width: 100%; }
