@@ -291,6 +291,8 @@ export const event = pgTable("event", {
   sourceUrl: text("source_url"),
   /** What the team going to an event may spend in all, in the event's currency. Expenses are counted against it. */
   teamBudget: integer("team_budget"),
+  /** What a place costs, in the event's currency. Null or 0 means free. Shown on the public page; payment is taken outside this system for now. */
+  ticketPrice: integer("ticket_price"),
   /** Ground rules for the team going: dress code, reporting, what may be promised. Plain text. */
   teamRules: text("team_rules"),
 });
@@ -412,6 +414,10 @@ export const registration = pgTable(
   (t) => [uniqueIndex("registration_once").on(t.eventId, t.contactId)],
 );
 
+/** Where a lead stands on its way from a conversation to a deal. */
+export const LEAD_STAGES = ["new", "contacted", "meeting", "proposal", "won", "lost"] as const;
+export type LeadStage = (typeof LEAD_STAGES)[number];
+
 /** A conversation captured at a booth or in the field. */
 export const lead = pgTable(
   "lead",
@@ -427,6 +433,14 @@ export const lead = pgTable(
     band: text("band").$type<"hot" | "warm" | "cold">(),
     /** What sales believes this conversation could be worth, in the event's currency. Entered by a person. */
     pipelineValue: integer("pipeline_value"),
+    /** new: just captured. Moved along by its owner as the conversation turns into business, or does not. */
+    stage: text("stage").$type<LeadStage>().notNull().default("new"),
+    stageAt: ts("stage_at"),
+    /** The one person responsible for this lead. Whoever captured it, until an organiser hands it to someone else. */
+    ownerId: uuid("owner_id"),
+    /** What happens next, in a few words, and by when. */
+    nextStep: text("next_step"),
+    nextStepAt: ts("next_step_at"),
   },
   (t) => [index("lead_event").on(t.eventId)],
 );

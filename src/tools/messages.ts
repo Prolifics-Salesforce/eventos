@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getGuardrails } from "@/platform/guardrails";
 import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
@@ -45,7 +46,7 @@ export const messageSend = defineTool({
   async handler(ctx, input) {
     const [person] = await ctx.db.select().from(contact).where(eq(contact.id, input.contactId));
     if (!person) throw new ToolError("not_found", "No such contact");
-    agentLinkGuard(ctx.principal.kind, input.body);
+    if (ctx.principal.kind === "agent" && (await getGuardrails(ctx.db)).ownLinksOnly) agentLinkGuard(ctx.principal.kind, input.body);
     let recipient: string;
     if (input.channel === "email") {
       if (person.emailOptOutAt) throw new ToolError("no_consent", "This contact has unsubscribed from email");
@@ -89,7 +90,7 @@ export const campaignSend = defineTool({
     if (!target) throw new ToolError("not_found", "No such event");
     if (input.channel === "email" && !input.subject) throw new ToolError("no_subject", "An email needs a subject");
     if (target.status === "draft" || target.status === "archived") throw new ToolError("not_open", `This event is ${target.status}. Guests are messaged once it is live.`);
-    agentLinkGuard(ctx.principal.kind, input.body);
+    if (ctx.principal.kind === "agent" && (await getGuardrails(ctx.db)).ownLinksOnly) agentLinkGuard(ctx.principal.kind, input.body);
     // "Registered" means holding a place: people still deciding, waiting or cancelled are not reminded or updated.
     const segment = {
       all: inArray(registration.status, ["registered", "attended"]),

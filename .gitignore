@@ -15,3 +15,6 @@ test-output.txt
 # Local test sign-ins, generated on this machine. Never commit.
 *.local.txt
 .data-*/
+
+# Keep the example file in git, whatever the rules above say.
+!.env.example

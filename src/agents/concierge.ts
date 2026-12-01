@@ -5,6 +5,7 @@
  * one visitor can ask.
  */
 import { and, asc, count, eq } from "drizzle-orm";
+import { getGuardrails } from "@/platform/guardrails";
 import type { Db } from "@/db/client";
 import { sysJournal } from "@/db/schema";
 import { servicePrincipal } from "@/platform/seed";
@@ -29,7 +30,8 @@ export async function askConcierge(db: Db, eventId: string, conversationId: stri
   const text = question.trim().slice(0, MAX_QUESTION_LENGTH);
   if (text.length < 2) return { ok: false, reason: "Type a question first." };
   const [asked] = await db.select({ n: count() }).from(sysJournal).where(and(where(conversationId), eq(sysJournal.kind, "comment")));
-  if (asked.n >= MAX_QUESTIONS) return { ok: false, reason: "That is the limit for one conversation. Please contact the organisers for anything else." };
+  const limits = await getGuardrails(db);
+  if (asked.n >= limits.conciergeQuestions) return { ok: false, reason: "That is the limit for one conversation. Please contact the organisers for anything else." };
 
   const agent = await servicePrincipal(db, "Concierge");
   const history = await conversation(db, conversationId);
@@ -44,7 +46,7 @@ export async function askConcierge(db: Db, eventId: string, conversationId: stri
   try {
     const outcome = await runLoop({ db, agent, model, system: CONCIERGE.system, messages, toolNames: CONCIERGE.tools, maxSteps: 4,
       // Whatever a guest types, the Concierge reads only this event and hands the team at most one to-do, addressed to nobody in particular.
-      pin: { eventId, assignedTo: undefined, leadId: undefined }, maxCalls: { "task.create": 1 },
+      pin: { eventId, assignedTo: undefined, leadId: undefined }, maxCalls: { "task.create": limits.conciergeTodos },
     });
     answer = outcome.text || "I could not find that. I have passed your question to the organisers.";
   } catch (error) {

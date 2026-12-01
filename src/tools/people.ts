@@ -2,7 +2,8 @@ import { randomInt } from "node:crypto";
 import { and, asc, count, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { z } from "zod";
-import { contact, event, lead, registration, surveyResponse, sysJournal } from "@/db/schema";
+import { contact, event, lead, LEAD_STAGES, registration, surveyResponse, sysJournal, sysUser } from "@/db/schema";
+import { hasEnded } from "@/lib/when";
 import { nextNumber } from "@/platform/numbers";
 import { defineTool, ToolError, type ToolContext } from "@/platform/tools";
 import { readAnswers } from "./events";
@@ -13,9 +14,9 @@ import { readAnswers } from "./events";
  */
 async function mustOwnLead(ctx: ToolContext, leadId: string): Promise<void> {
   if (ctx.principal.kind !== "human" || ctx.principal.permissions.has("event.write")) return;
-  const [row] = await ctx.db.select({ capturedBy: lead.capturedBy }).from(lead).where(eq(lead.id, leadId));
+  const [row] = await ctx.db.select({ capturedBy: lead.capturedBy, ownerId: lead.ownerId }).from(lead).where(eq(lead.id, leadId));
   if (!row) throw new ToolError("not_found", "No such lead");
-  if (row.capturedBy !== ctx.principal.id) throw new ToolError("not_yours", "You can only change leads you captured yourself");
+  if ((row.ownerId ?? row.capturedBy) !== ctx.principal.id) throw new ToolError("not_yours", "This lead belongs to someone else. Only its owner, or an organiser, can change it.");
 }
 
 /** Whether a new guest gets a place or joins the waitlist. */
@@ -123,7 +124,7 @@ export const leadCapture = defineTool({
     const answers = await readAnswers(ctx.db, input.eventId, "lead", input.answers);
     const [row] = await ctx.db
       .insert(lead)
-      .values({ ...input, answers, number: await nextNumber(ctx.db, "LEAD"), capturedBy: ctx.principal.id, createdBy: ctx.principal.id, updatedBy: ctx.principal.id })
+      .values({ ...input, answers, number: await nextNumber(ctx.db, "LEAD"), capturedBy: ctx.principal.id, ownerId: ctx.principal.kind === "human" ? ctx.principal.id : null, stageAt: new Date(), createdBy: ctx.principal.id, updatedBy: ctx.principal.id })
       .returning({ id: lead.id, number: lead.number });
     await ctx.emit("lead.captured", { eventId: input.eventId, leadId: row.id, contactId: input.contactId });
     return row;
@@ -150,6 +151,7 @@ export const registrationRegisterGuest = defineTool({
     const [target] = await ctx.db.select().from(event).where(eq(event.slug, input.eventSlug));
     // An outside event is the team's own note about someone else's event: it never takes registrations here.
     if (!target || target.status !== "live" || target.origin === "outside") throw new ToolError("not_open", "Registration is not open for this event");
+    if (hasEnded(target)) throw new ToolError("not_open", "This event has already taken place");
     const answers = await readAnswers(ctx.db, target.id, "registration", input.answers);
 
     // A stranger typing someone else's email must not be able to rewrite that person's record.
@@ -498,5 +500,54 @@ export const registrationSetVip = defineTool({
     const [row] = await ctx.db.update(registration).set({ vip, updatedBy: ctx.principal.id, updatedAt: new Date() }).where(eq(registration.id, registrationId)).returning({ id: registration.id });
     if (!row) throw new ToolError("not_found", "No such registration");
     return { id: row.id, vip };
+  },
+});
+
+const STAGE_WORDS: Record<string, string> = { new: "New", contacted: "Contacted", meeting: "Meeting booked", proposal: "Proposal sent", won: "Won", lost: "Lost" };
+
+export const leadSetStage = defineTool({
+  name: "lead.set_stage",
+  description: "Move a lead along its journey: new, contacted, meeting booked, proposal sent, won or lost. Say what happened; it is kept in the lead's history. Optionally set what happens next.",
+  permission: "lead.write",
+  risk: "write",
+  input: z.object({
+    leadId: z.uuid(),
+    stage: z.enum(LEAD_STAGES),
+    note: z.string().trim().max(600).optional().describe("What happened, in a sentence"),
+    nextStep: z.string().trim().max(200).nullable().optional(),
+    nextStepAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  }),
+  async handler(ctx, { leadId, stage, note, nextStep, nextStepAt }) {
+    await mustOwnLead(ctx, leadId);
+    const [before] = await ctx.db.select({ stage: lead.stage, eventId: lead.eventId }).from(lead).where(eq(lead.id, leadId));
+    if (!before) throw new ToolError("not_found", "No such lead");
+    const closed = stage === "won" || stage === "lost";
+    await ctx.db.update(lead).set({
+      stage, ...(before.stage !== stage ? { stageAt: new Date() } : {}),
+      ...(nextStep !== undefined || closed ? { nextStep: closed ? null : nextStep || null } : {}),
+      ...(nextStepAt !== undefined || closed ? { nextStepAt: closed || !nextStepAt ? null : new Date(nextStepAt) } : {}),
+      updatedBy: ctx.principal.id, updatedAt: new Date(),
+    }).where(eq(lead.id, leadId));
+    if (before.stage !== stage || note) {
+      await ctx.db.insert(sysJournal).values({ tableName: "lead", recordId: leadId, authorId: ctx.principal.id, kind: "system", body: `${before.stage !== stage ? `Moved to ${STAGE_WORDS[stage]}` : "Update"}${note ? `: ${note}` : ""}` });
+    }
+    if (before.stage !== stage) await ctx.emit("lead.stage_changed", { leadId, eventId: before.eventId, from: before.stage, to: stage });
+    return { id: leadId, stage };
+  },
+});
+
+export const leadAssign = defineTool({
+  name: "lead.assign",
+  description: "Hand a lead to another person on the team, who becomes the one responsible for it.",
+  permission: "event.write",
+  risk: "write",
+  input: z.object({ leadId: z.uuid(), ownerId: z.uuid() }),
+  async handler(ctx, { leadId, ownerId }) {
+    const [who] = await ctx.db.select({ name: sysUser.name, kind: sysUser.kind, active: sysUser.active }).from(sysUser).where(eq(sysUser.id, ownerId));
+    if (!who || who.kind !== "human" || !who.active) throw new ToolError("not_found", "No such person on the team");
+    const [row] = await ctx.db.update(lead).set({ ownerId, updatedBy: ctx.principal.id, updatedAt: new Date() }).where(eq(lead.id, leadId)).returning({ id: lead.id, eventId: lead.eventId });
+    if (!row) throw new ToolError("not_found", "No such lead");
+    await ctx.db.insert(sysJournal).values({ tableName: "lead", recordId: leadId, authorId: ctx.principal.id, kind: "system", body: `Handed to ${who.name}` });
+    return { id: row.id, ownerId };
   },
 });

@@ -12,6 +12,7 @@ import { discovery, sysJournal, task } from "@/db/schema";
 import { nextNumber } from "@/platform/numbers";
 import { acquireLease, releaseLease } from "@/platform/limits";
 import { getProperty, markOnce } from "@/platform/properties";
+import { getGuardrails, rulesForAgents } from "@/platform/guardrails";
 import { servicePrincipal } from "@/platform/seed";
 import { invoke } from "@/platform/tools";
 import "@/tools";
@@ -219,7 +220,7 @@ export async function runScout(db: Db, runId: string): Promise<ScoutRun | null> 
       content: `Today is ${today}. ${asked}Find in-person events in ${region} taking place between now and the next six months.` +
         (known.length ? `\n\nAlready known, leave these out:\n${known.map((k) => `- ${k.name} (${k.startsOn})`).join("\n")}` : ""),
     }];
-    const system = systemPrompt(focus, region);
+    const system = systemPrompt(focus, region) + rulesForAgents(await getGuardrails(db));
     await step(db, runId, scout.id, p.ask ? `Looking for: ${p.ask}` : `Looking for events in ${region} over the next six months.`, "work_note");
     let finished = false;
     for (let i = 0; i < MAX_STEPS; i++) {

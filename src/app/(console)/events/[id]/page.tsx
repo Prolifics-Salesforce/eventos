@@ -15,6 +15,9 @@ import { can, requirePrincipal } from "@/lib/session";
 import { formatWhen, isoToZonedLocal, timeZones } from "@/lib/when";
 import { Denied } from "@/components/denied";
 import { roomAccess } from "@/tools/rooms";
+import { CopyLink } from "@/components/copy-link";
+import { STAGE_LABEL } from "@/lib/leads";
+import { appUrl } from "@/platform/properties";
 import { here as inSlot } from "@/lib/slot-server";
 import { Poster, hueStyle, defaultBanner } from "@/components/poster";
 import { BannerPicker } from "@/components/banner-picker";
@@ -100,13 +103,16 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   const starting = templates.find((t) => t.id === asksTemplate);
   const referrerNames = referrers.length ? await db.select({ id: registration.id, firstName: contact.firstName, lastName: contact.lastName }).from(registration).innerJoin(contact, eq(contact.id, registration.contactId)).where(inArray(registration.id, referrers.map((r) => r.id!))) : [];
 
+  const outside = e.origin === "outside";
   // A tab a person's role does not include is not offered, and asking for it by address shows the overview instead.
   const tabs: { key: string; label: string; n?: number }[] = [
     { key: "overview", label: "Overview" },
-    ...(can(me, "contact.read") ? [{ key: "guests", label: "Guests", n: ins.funnel.onList }] : []),
-    ...(e.kind === "conference" ? [{ key: "agenda", label: "Agenda", n: sessions.length }] : []),
-    ...(can(me, "contact.read") ? [{ key: "leads", label: "Leads", n: ins.leads.total }] : []),
-    ...(can(me, "message.send") ? [{ key: "messages", label: "Messages" }] : []),
+    // An outside event is someone else's: there is no guest list, agenda or guest mailing of ours to run.
+    ...(can(me, "contact.read") && !outside ? [{ key: "guests", label: "Guests", n: ins.funnel.onList }] : []),
+    ...(e.kind === "conference" && !outside ? [{ key: "agenda", label: "Agenda", n: sessions.length }] : []),
+    // Leads are for those who work them or may see results; the door desk has no use for them.
+    ...(can(me, "lead.write") || can(me, "insights.read") ? [{ key: "leads", label: "Leads", n: ins.leads.total }] : []),
+    ...(can(me, "message.send") && !outside ? [{ key: "messages", label: "Messages" }] : []),
     ...(can(me, "insights.read") ? [{ key: "insights", label: "Insights" }] : []),
     ...(can(me, "event.write") ? [{ key: "setup", label: "Setup" }] : []),
   ];
@@ -124,44 +130,76 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   const hot = ins.leads.hot;
   const due = (d: Date | null) => (d ? `${d.getTime() < Date.now() ? "Overdue: was due" : "Due"} ${formatWhen(d, e.timezone)}` : "");
   const open = tasks.filter((t) => t.state !== "done" && t.state !== "cancelled");
+  // The banner's big number, and where the event stands from draft to closed.
+  const startMs = e.startsAt?.getTime() ?? null, endMs = e.endsAt?.getTime() ?? (startMs ? startMs + 8 * 3600_000 : null), nowMs = Date.now();
+  const heroCount = e.status === "cancelled" ? { n: "Off", label: "cancelled" } : !startMs ? { n: "–", label: "date to be set" }
+    : nowMs < startMs ? (startMs - nowMs < 86_400_000 ? { n: String(Math.max(1, Math.ceil((startMs - nowMs) / 3600_000))), label: "hours to go" } : { n: String(Math.ceil((startMs - nowMs) / 86_400_000)), label: "days to go" })
+    : nowMs <= (endMs ?? startMs) ? { n: "Live", label: "happening now" } : { n: String(ins.leads.total), label: ins.leads.total === 1 ? "lead brought back" : "leads brought back" };
+  const phase = e.status === "draft" ? 0 : e.status === "closed" || e.status === "archived" || (startMs != null && nowMs > (endMs ?? startMs)) ? 3 : startMs != null && nowMs >= startMs ? 2 : 1;
 
   return (
     <div className="hue" style={hueStyle(e.id)}>
-      <div className="crumb"><Link href="/events">Events</Link> / {e.number}</div>
-      <div className="hero">
-        <Poster event={e} size="mini" />
-        <div className="grow">
-          <h1>{e.name}</h1>
-          <p className="muted">
-            <span className={`pill ${e.status}`}>{e.status}</span>{" "}{e.unlistedAt && <><span className="pill">unlisted</span>{" "}</>}
-            {KIND[e.kind]}, {formatWhen(e.startsAt, e.timezone)}{e.venue ? `, ${e.venue}` : ""} ({countdown(e.startsAt)})
-          </p>
+      <section className="rx-hero ev-hero">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="rx-hero-pic" src={e.coverImageUrl ?? defaultBanner(e.id)} alt="" referrerPolicy="no-referrer" />
+        <div className="rx-hero-shade" />
+        <div className="rx-hero-body">
+          <div className="rx-hero-main">
+            <p className="rx-kicker"><Link href="/events">Events</Link><span>/</span>{e.number}<span>·</span>{outside ? `Outside event${e.hostName ? `, hosted by ${e.hostName}` : ""}` : KIND[e.kind]}</p>
+            <h1>{e.name}</h1>
+            <p className="rx-meta">
+              <span className={`pill ${e.status} on-dark`}>{e.unlistedAt ? "unlisted" : e.status}</span>
+              <span>{formatWhen(e.startsAt, e.timezone)}</span>
+              {e.venue && <span>{e.venue}</span>}
+            </p>
+            <div className="rx-hero-acts">
+              {(can(me, "team.manage") || inTeam) && <Link className="glass" href={`/rooms/${e.id}`}>Team room</Link>}
+              {can(me, "checkin.write") && !outside && <Link className="glass" href={`/events/${e.id}/desk`}>Door desk</Link>}
+              {can(me, "lead.write") && <Link className="glass" href={`/events/${e.id}/capture`}>Capture a lead</Link>}
+              {outside && e.sourceUrl && <a className="glass" href={e.sourceUrl} target="_blank" rel="noopener noreferrer">Event's own page</a>}
+              {can(me, "event.publish") && !outside && NEXT_STATUS[e.status].slice(0, 1).map((n) => (
+                <form key={n.status} action={setStatusAction}>{hidden}<input type="hidden" name="status" value={n.status} /><button type="submit" className="glass solid">{n.label}</button></form>
+              ))}
+            </div>
+          </div>
+          <div className="rx-count"><b>{heroCount.n}</b><span>{heroCount.label}</span></div>
         </div>
-        <div className="actions">
-          {(can(me, "team.manage") || inTeam) && <Link className="button" href={`/rooms/${e.id}`}>Team room</Link>}
-          {can(me, "checkin.write") && e.origin !== "outside" && <Link className="button" href={`/events/${e.id}/desk`}>Door desk</Link>}
-          {can(me, "lead.write") && <Link className="button" href={`/events/${e.id}/capture`}>Capture a lead</Link>}
-          {can(me, "event.publish") && NEXT_STATUS[e.status].slice(0, 1).map((n) => (
-            <form key={n.status} action={setStatusAction}>{hidden}<input type="hidden" name="status" value={n.status} /><button type="submit">{n.label}</button></form>
-          ))}
+        {!outside && (
+          <ol className="rx-stages" aria-label="Where the event stands">
+            {["Draft", "Open for registration", "Event day", "Closed"].map((label, i) => <li key={label} className={i < phase ? "done" : i === phase ? "now" : ""}><i />{label}</li>)}
+          </ol>
+        )}
+      </section>
+
+      {!outside && (
+        <div className="share-bar">
+          {e.status === "draft" || e.status === "archived" ? (
+            <span className="small muted"><b>Public page:</b> this event's own page goes online the moment it is live. No sign-in is needed to open it or to register.</span>
+          ) : (
+            <>
+              <span className="small muted"><b>Public page</b> · anyone with this link can read about the event{e.status === "live" ? " and register, no sign-in needed" : ""}:</span>
+              <CopyLink url={`${appUrl()}/e/${e.slug}`} />
+            </>
+          )}
         </div>
-      </div>
+      )}
+      {outside && <div className="share-bar"><span className="small muted"><b>Outside event.</b> Someone else is hosting it, so there is no guest list, registration page or door desk here. What matters is the team you send and the leads they bring back.</span></div>}
       {notice && <div className="notice">{notice}</div>}
       {ok && <div className="notice good">{ok}</div>}
 
-      <nav className="tabs" aria-label="Sections">
+      <nav className="rx-tabs ev-tabs" aria-label="Sections">
         {tabs.map((t) => <Link key={t.key} href={`/events/${e.id}${t.key === "overview" ? "" : `?tab=${t.key}`}`} className={t.key === tab ? "on" : ""}>{t.label}{t.n ? <small>{t.n}</small> : null}</Link>)}
       </nav>
 
       {tab === "overview" && (
         <>
-          <div className="stats">
-            <div className="stat"><b>{ins.funnel.registered}{e.capacity ? <em> of {e.capacity} places</em> : null}</b><span>Registered {versus(ins.funnel.registered, e.targetRegistrations)}</span></div>
-            <div className="stat"><b>{attended} <em>of {ins.funnel.registered}</em></b><span>Checked in</span><div className="meter"><i style={{ width: `${ins.funnel.registered ? (attended / ins.funnel.registered) * 100 : 0}%` }} /></div></div>
-            <div className="stat"><b>{ins.leads.total}</b><span>Leads {versus(ins.leads.total, e.targetLeads)}</span></div>
-            <div className="stat"><b>{hot}</b><span>Hot leads</span></div>
-            {can(me, "insights.read") && <div className="stat"><b>{ins.money.pipeline ? money(ins.money.pipeline, ins.currency) : "–"}</b><span>Pipeline</span></div>}
-            <div className="stat"><b>{open.length}</b><span>Open to-dos</span></div>
+          <div className="ev-kpis">
+            {!outside && <Link href={`/events/${e.id}?tab=guests`} className="ev-kpi"><small>Registered</small><b>{ins.funnel.registered}{e.capacity ? <em> of {e.capacity}</em> : null}</b><span>{versus(ins.funnel.registered, e.targetRegistrations) ?? (awaiting ? `${awaiting} yet to reply` : "on the guest list")}</span>{(e.targetRegistrations ?? e.capacity) ? <i><em style={{ width: `${Math.min(100, (ins.funnel.registered / (e.targetRegistrations ?? e.capacity ?? 1)) * 100)}%` }} /></i> : null}</Link>}
+            {!outside && <Link href={`/events/${e.id}?tab=guests&status=attended`} className="ev-kpi"><small>Checked in</small><b>{attended}<em> of {ins.funnel.registered}</em></b><span>{ins.showRate != null ? `${ins.showRate}% showed up` : "doors not open yet"}</span><i><em style={{ width: `${ins.funnel.registered ? (attended / ins.funnel.registered) * 100 : 0}%` }} /></i></Link>}
+            {(can(me, "lead.write") || can(me, "insights.read")) && <Link href={`/events/${e.id}?tab=leads`} className="ev-kpi lead"><small>Leads</small><b>{ins.leads.total}</b><span>{versus(ins.leads.total, e.targetLeads) ?? `${hot} hot · ${ins.leads.warm} warm`}</span>{e.targetLeads ? <i><em style={{ width: `${Math.min(100, (ins.leads.total / e.targetLeads) * 100)}%` }} /></i> : null}</Link>}
+            {can(me, "insights.read") && <Link href={`/events/${e.id}?tab=insights`} className="ev-kpi"><small>Pipeline</small><b>{ins.money.pipeline ? money(ins.money.pipeline, ins.currency) : "–"}</b><span>{ins.money.pipelinePerUnitSpent != null ? `${ins.money.pipelinePerUnitSpent}× what it cost` : "worth of the leads"}</span></Link>}
+            {can(me, "insights.read") && <Link href={`/events/${e.id}?tab=insights`} className="ev-kpi"><small>Cost so far</small><b>{money(ins.money.cost || null, ins.currency)}</b><span>{ins.money.costPerLead ? `${money(ins.money.costPerLead, ins.currency)} a lead` : ins.money.expenses ? "team expenses included" : "no cost entered"}</span></Link>}
+            <div className="ev-kpi"><small>Open to-dos</small><b>{open.length}</b><span>{open.filter((t) => t.dueAt && t.dueAt.getTime() < Date.now()).length ? `${open.filter((t) => t.dueAt && t.dueAt.getTime() < Date.now()).length} overdue` : "nothing overdue"}</span></div>
           </div>
           <div className="cols">
             <section className="section">
@@ -411,7 +449,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             <div className="rows">{leads.map(({ l, c }) => (
               <div className="rowitem" key={l.id}>
                 <div className="datebox">{l.score != null ? <><b>{l.score}</b><span>score</span></> : <span>Not scored</span>}</div>
-                <div><div className="title">{c.firstName} {c.lastName}{c.title ? <span className="muted" style={{ fontWeight: 400 }}>, {c.title}</span> : null}</div><div className="small muted">{l.notes}</div>
+                <div><div className="title"><Link href={`/leads/${l.id}`}>{c.firstName} {c.lastName}</Link>{c.title ? <span className="muted" style={{ fontWeight: 400 }}>, {c.title}</span> : null} <span className={`pill st-${l.stage}`}>{STAGE_LABEL[l.stage]}</span></div><div className="small muted">{l.notes}</div>
                   {tasks.filter((t) => (t.payload as { leadId?: string }).leadId === l.id && t.state !== "done" && t.state !== "cancelled").map((t) => (
                     <div key={t.id} className="small" style={{ marginTop: 6, color: t.dueAt && t.dueAt.getTime() < Date.now() ? "var(--rose)" : "var(--amber)" }}>Follow up: {t.shortDescription}{t.dueAt ? ` · ${due(t.dueAt)}` : ""}</div>
                   ))}
@@ -428,6 +466,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                   )}</div>
                 <div className="actions">
                   {l.band && <span className={`pill ${l.band}`}>{l.band}</span>}
+                  <Link className="button ghost" href={`/leads/${l.id}`}>Journey</Link>
                   {can(me, "lead.write") && <form action={leadValueAction} className="actions">{hidden}<input type="hidden" name="leadId" value={l.id} />
                     <input name="pipelineValue" type="number" min={0} step={1000} defaultValue={l.pipelineValue ?? ""} placeholder={`Worth, ${e.currency}`} aria-label="What this lead could be worth" style={{ width: 140 }} />
                     <button className="ghost" type="submit">Save</button></form>}
@@ -605,6 +644,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <label>Places available<input name="capacity" type="number" min={1} defaultValue={e.capacity ?? ""} placeholder="No limit" /></label>
               <label>Registration target<input name="targetRegistrations" type="number" min={1} defaultValue={e.targetRegistrations ?? ""} /></label>
               <label>Lead target<input name="targetLeads" type="number" min={1} defaultValue={e.targetLeads ?? ""} /></label>
+              <label>Ticket price, {e.currency}<input name="ticketPrice" type="number" min={0} defaultValue={e.ticketPrice ?? ""} placeholder="Free" /></label>
               <label className="check"><input type="checkbox" name="requireApproval" defaultChecked={e.requireApproval} /> Approve each guest before they get a place</label>
               <button type="submit" className="ghost">Save</button>
             </form>

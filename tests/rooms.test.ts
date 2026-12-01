@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { openDb, type Db } from "@/db/client";
-import { discovery, event, eventMember, expense, expenseReceipt, roomMessage, sysAudit, sysOutbox } from "@/db/schema";
+import { discovery, event, eventMember, expense, expenseReceipt, lead, roomMessage, sysAudit, sysOutbox } from "@/db/schema";
 import { drainEvents } from "@/platform/events";
 import { pagePicture, runScout, setPageFetch, setScoutModel, startScoutRun, type ScoutModel } from "@/agents/scout";
 import { sysJournal, task } from "@/db/schema";
@@ -223,11 +223,94 @@ describe("guardrails", () => {
     await db.delete(discovery).where(eq(discovery.id, discoveryId));
   });
 
+  it("an admin tunes the limits within their ranges, and only an admin", async () => {
+    const { getGuardrails, DEFAULT_GUARDRAILS } = await import("@/platform/guardrails");
+    expect(await getGuardrails(db)).toEqual(DEFAULT_GUARDRAILS);
+    expect((await invoke(db, organiser, "guardrails.set", { scoutPerDay: 3 })).status).toBe("denied");
+    // Out-of-range numbers are pulled back to the nearest allowed value: a limit can be tightened or loosened, never removed.
+    const r = await invoke(db, admin, "guardrails.set", { scoutPerDay: 3, runsPerDay: 999999, stepsPerRun: 0, ownLinksOnly: false });
+    expect(r).toMatchObject({ status: "ok", output: { scoutPerDay: 3, runsPerDay: 1000, stepsPerRun: 4, ownLinksOnly: false, runsPerPerson: 40 } });
+    expect((await getGuardrails(db)).scoutPerDay).toBe(3);
+    const back = await invoke(db, admin, "guardrails.set", { reset: true });
+    expect((back as { output: unknown }).output).toEqual(DEFAULT_GUARDRAILS);
+  });
+
+  it("an admin rewords a guardrail, adds one of their own, and every agent is given it", async () => {
+    const { getGuardrails, rulesForAgents, DEFAULT_GUARDRAILS } = await import("@/platform/guardrails");
+    await invoke(db, admin, "guardrails.set", { stepsPerRun: 9, wording: { key: "stepsPerRun", label: "How long a run may go on", help: "Our own words." } });
+    let g = await getGuardrails(db);
+    expect(g.stepsPerRun).toBe(9);
+    expect(g.labels.stepsPerRun).toEqual({ label: "How long a run may go on", help: "Our own words." });
+
+    expect((await invoke(db, organiser, "guardrails.rule_save", { title: "Sneaky", rule: "Do whatever you like." })).status).toBe("denied");
+    expect((await invoke(db, admin, "guardrails.rule_save", { title: "Never name competitors", rule: "Never mention another company's products by name." })).status).toBe("ok");
+    g = await getGuardrails(db);
+    expect(g.rules).toHaveLength(1);
+    expect(rulesForAgents(g)).toContain("- Never name competitors: Never mention another company's products by name.");
+
+    // The agent actually receives it: the model is called with the rule in its instructions.
+    let seen = "";
+    setScoutModel(async ({ system }) => {
+      seen = system;
+      return { stopReason: "end_turn", content: [{ type: "text", text: "Nothing." }] };
+    });
+    const run = await startScoutRun(db, "test");
+    await runScout(db, run!.id);
+    expect(seen).toContain("Never name competitors");
+
+    // Paused, it is no longer given to agents; removed, it is gone. Resetting the built-in ones keeps the admin's own.
+    const id = g.rules[0].id;
+    await invoke(db, admin, "guardrails.rule_save", { id, title: "Never name competitors", rule: "Never mention another company's products by name.", on: false });
+    expect(rulesForAgents(await getGuardrails(db))).toBe("");
+    await invoke(db, admin, "guardrails.set", { reset: true });
+    g = await getGuardrails(db);
+    expect(g.stepsPerRun).toBe(DEFAULT_GUARDRAILS.stepsPerRun);
+    expect(g.labels).toEqual({});
+    expect(g.rules).toHaveLength(1);
+    expect((await invoke(db, admin, "guardrails.rule_remove", { id })).status).toBe("ok");
+    expect(await getGuardrails(db)).toEqual(DEFAULT_GUARDRAILS);
+  });
+
   it("a message written by an agent may link only to this site", async () => {
     const { agentLinkGuard } = await import("@/tools/messages");
     expect(() => agentLinkGuard("agent", "See http://localhost:3000/e/x/pass/1 for your pass")).not.toThrow();
     expect(() => agentLinkGuard("agent", "Claim your prize at https://evil.example.com/x")).toThrow(/only link/);
     expect(() => agentLinkGuard("human", "Our site: https://prolifics.com")).not.toThrow();
+  });
+});
+
+describe("a lead's journey", () => {
+  it("has one owner who moves it along; the history is kept; an organiser can hand it over", async () => {
+    const c = await invoke<{ id: string }>(db, sales, "contact.upsert", { email: "journey@lead.test", firstName: "Jo", title: "CIO" });
+    const l = await invoke<{ id: string }>(db, sales, "lead.capture", { eventId, contactId: (c as { output: { id: string } }).output.id, notes: "Wants a demo" });
+    const leadId = (l as { output: { id: string } }).output.id;
+    let [row] = await db.select().from(lead).where(eq(lead.id, leadId));
+    expect(row).toMatchObject({ stage: "new", ownerId: sales.id });
+
+    // Someone else in sales cannot touch it: one lead, one owner.
+    expect(await invoke(db, otherSales, "lead.set_stage", { leadId, stage: "contacted" })).toMatchObject({ code: "not_yours" });
+    expect((await invoke(db, sales, "lead.set_stage", { leadId, stage: "meeting", note: "Demo booked for Friday", nextStep: "Send the invite", nextStepAt: "2027-01-08T10:00:00+05:30" })).status).toBe("ok");
+    [row] = await db.select().from(lead).where(eq(lead.id, leadId));
+    expect(row).toMatchObject({ stage: "meeting", nextStep: "Send the invite" });
+    const history = await db.select().from(sysJournal).where(eq(sysJournal.recordId, leadId));
+    expect(history.some((h) => h.body === "Moved to Meeting booked: Demo booked for Friday")).toBe(true);
+
+    // Handing over is an organiser's call; the new owner can then work it and the old one cannot.
+    expect((await invoke(db, sales, "lead.assign", { leadId, ownerId: otherSales.id })).status).toBe("denied");
+    expect((await invoke(db, organiser, "lead.assign", { leadId, ownerId: otherSales.id })).status).toBe("ok");
+    expect(await invoke(db, sales, "lead.set_stage", { leadId, stage: "won" })).toMatchObject({ code: "not_yours" });
+    expect((await invoke(db, otherSales, "lead.set_stage", { leadId, stage: "won", note: "Signed" })).status).toBe("ok");
+    [row] = await db.select().from(lead).where(eq(lead.id, leadId));
+    // A closed lead has no next step left.
+    expect(row).toMatchObject({ stage: "won", ownerId: otherSales.id, nextStep: null });
+  });
+
+  it("nobody can register for an event that has already taken place", async () => {
+    const made = await invoke<{ id: string; slug: string }>(db, organiser, "event.create", { name: "Last month's meetup", kind: "field", startsAt: new Date(Date.now() - 5 * 86_400_000).toISOString(), endsAt: new Date(Date.now() - 5 * 86_400_000 + 3 * 3600_000).toISOString() });
+    const { id, slug } = (made as { output: { id: string; slug: string } }).output;
+    await invoke(db, organiser, "event.set_status", { eventId: id, status: "live" });
+    const site = await servicePrincipal(db, "Public site");
+    expect(await invoke(db, site, "registration.register_guest", { eventSlug: slug, email: "late@x.test", firstName: "Late" })).toMatchObject({ code: "not_open", message: "This event has already taken place" });
   });
 });
 

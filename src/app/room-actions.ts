@@ -7,6 +7,7 @@ import { getDb } from "@/db/client";
 import { sysProperty, task } from "@/db/schema";
 import { runScout, scoutEnabled, scoutRunInProgress, startScoutRun } from "@/agents/scout";
 import { deliverSoon } from "@/lib/deliver";
+import { getGuardrails, GUARDRAIL_FIELDS } from "@/platform/guardrails";
 import { can, requirePrincipal } from "@/lib/session";
 import { go } from "@/lib/slot-server";
 import { DEFAULT_TIMEZONE, zonedToIso } from "@/lib/when";
@@ -164,7 +165,8 @@ export async function runScoutAction(form: FormData) {
   // Guardrail: each search costs money, so there is a ceiling on searches asked for by hand in a day.
   const [{ n: today }] = await db.select({ n: count() }).from(task)
     .where(and(eq(task.taskType, "agent_run"), gte(task.createdAt, new Date(Date.now() - 24 * 3600_000)), sql`${task.payload}->>'agent' = 'Scout'`, sql`${task.payload}->>'trigger' = 'manual'`));
-  if (today >= 15) return go("/scout?notice=" + encodeURIComponent("The Scout has run 15 searches in the last day, which is its limit. It will search again tomorrow morning."));
+  const { scoutPerDay } = await getGuardrails(db);
+  if (today >= scoutPerDay) return go("/scout?notice=" + encodeURIComponent(`The Scout has run ${scoutPerDay} searches in the last day, which is its limit. It will search again tomorrow morning.`));
   const run = await startScoutRun(db, "manual", text(form, "ask"), me.id);
   if (!run) return go("/scout?notice=" + encodeURIComponent("The Scout could not start. Try again in a minute."));
   after(async () => {
@@ -186,3 +188,32 @@ export async function scoutSettingsAction(form: FormData) {
   return go("/scout?ok=" + encodeURIComponent("Saved. The next search uses it."));
 }
 
+
+/* ───────────── agent guardrails ───────────── */
+
+/** One built-in guardrail's tile: its value and its wording. */
+export async function guardrailTileAction(form: FormData) {
+  const me = await requirePrincipal();
+  const key = text(form, "key") ?? "";
+  const field = GUARDRAIL_FIELDS.find((f) => f.key === key);
+  const amount = whole(form, "value");
+  const value: Record<string, number | boolean | undefined> = field ? { [key]: amount } : key === "ownLinksOnly" ? { ownLinksOnly: form.get("on") === "on" } : {};
+  if (field && !Number.isFinite(amount)) return go("/agents?notice=" + encodeURIComponent("Give a whole number for the limit."));
+  return done("/agents", await invoke(await getDb(), me, "guardrails.set", { ...value, wording: { key, label: text(form, "label") ?? "", help: text(form, "help") ?? "" } }), "Guardrail saved");
+}
+
+export async function guardrailResetAction() {
+  const me = await requirePrincipal();
+  return done("/agents", await invoke(await getDb(), me, "guardrails.set", { reset: true }), "The built-in guardrails are back to their defaults. The ones you added are kept.");
+}
+
+/** A guardrail the admin wrote: add one, or change one. */
+export async function guardrailRuleAction(form: FormData) {
+  const me = await requirePrincipal();
+  return done("/agents", await invoke(await getDb(), me, "guardrails.rule_save", { id: text(form, "id"), title: text(form, "title"), rule: text(form, "rule"), on: form.get("on") === "on" }), text(form, "id") ? "Guardrail saved" : "Guardrail added. Every agent follows it from its next run.");
+}
+
+export async function guardrailRuleRemoveAction(form: FormData) {
+  const me = await requirePrincipal();
+  return done("/agents", await invoke(await getDb(), me, "guardrails.rule_remove", { id: text(form, "id") }), "Guardrail removed");
+}

@@ -5,10 +5,11 @@ import { sysApiKey, sysPolicy, sysProperty, sysRole, sysSession, sysUser, sysUse
 import { createApiKey } from "@/platform/principal";
 import { emailIsSetUp } from "./portal";
 import { hashPassword, verifyPassword } from "@/platform/auth";
+import { cleanGuardrails, DEFAULT_GUARDRAILS, getGuardrails, GUARDRAIL_KEY, MAX_RULES, type Guardrails } from "@/platform/guardrails";
 import { HUMAN_ROLES } from "@/platform/permissions";
 import { appUrl } from "@/platform/properties";
 import { createUser } from "@/platform/seed";
-import { defineTool, getTool, ToolError } from "@/platform/tools";
+import { defineTool, getTool, ToolError, type ToolContext } from "@/platform/tools";
 
 export const userCreate = defineTool({
   name: "user.create",
@@ -292,3 +293,81 @@ export const apiKeyRevoke = defineTool({
     return { revoked: true };
   },
 });
+
+export const settingsUnlock = defineTool({
+  name: "settings.unlock",
+  description: "Confirm your own password to see the sensitive parts of Settings (how the website is connected, where data is sent) for a few minutes.",
+  permission: "admin.manage",
+  risk: "read",
+  redact: ["password"],
+  input: z.object({ password: z.string().max(200) }),
+  async handler(ctx, { password }) {
+    const [me] = await ctx.db.select().from(sysUser).where(eq(sysUser.id, ctx.principal.id));
+    if (!me || me.kind !== "human" || !verifyPassword(password, me.passwordHash)) throw new ToolError("wrong_password", "That password is not right");
+    return { unlocked: true };
+  },
+});
+
+export const guardrailsSet = defineTool({
+  name: "guardrails.set",
+  description: "Change a built-in guardrail: its value (kept inside its allowed range), and the title and description shown for it. Or put everything back to the defaults.",
+  permission: "admin.manage",
+  risk: "write",
+  input: z.object({
+    runsPerDay: z.number().int().optional(), runsPerPerson: z.number().int().optional(), scoutPerDay: z.number().int().optional(),
+    stepsPerRun: z.number().int().optional(), conciergeQuestions: z.number().int().optional(), conciergeTodos: z.number().int().optional(),
+    ownLinksOnly: z.boolean().optional(),
+    wording: z.object({ key: z.string().max(40), label: z.string().max(90).optional(), help: z.string().max(300).optional() }).optional().describe("New title and description for one guardrail; empty text goes back to the original wording"),
+    reset: z.boolean().optional().describe("True puts every built-in guardrail back to its default value and wording. Guardrails you added are kept."),
+  }),
+  async handler(ctx, { reset, wording, ...changes }) {
+    const now = await getGuardrails(ctx.db);
+    const labels = { ...now.labels, ...(wording ? { [wording.key]: { label: wording.label ?? "", help: wording.help ?? "" } } : {}) };
+    const next = reset ? { ...DEFAULT_GUARDRAILS, rules: now.rules } : cleanGuardrails({ ...now, ...changes, labels });
+    await saveGuardrails(ctx, next);
+    return next;
+  },
+});
+
+export const guardrailsRuleSave = defineTool({
+  name: "guardrails.rule_save",
+  description: "Add a guardrail in your own words, or change one you added. Every agent is given it as a rule that always applies.",
+  permission: "admin.manage",
+  risk: "write",
+  input: z.object({
+    id: z.string().max(40).optional().describe("Leave out to add a new one"),
+    title: z.string().trim().min(3).max(90),
+    rule: z.string().trim().min(8).max(500).describe("What agents must always or never do, in plain words"),
+    on: z.boolean().default(true),
+  }),
+  async handler(ctx, { id, ...fields }) {
+    const now = await getGuardrails(ctx.db);
+    if (id && !now.rules.some((r) => r.id === id)) throw new ToolError("not_found", "No such guardrail");
+    if (!id && now.rules.length >= MAX_RULES) throw new ToolError("too_many", `There can be at most ${MAX_RULES} guardrails of your own. Remove one first.`);
+    const rules = id ? now.rules.map((r) => (r.id === id ? { ...r, ...fields } : r)) : [...now.rules, { id: "", ...fields }];
+    const next = cleanGuardrails({ ...now, rules });
+    await saveGuardrails(ctx, next);
+    return { count: next.rules.length };
+  },
+});
+
+export const guardrailsRuleRemove = defineTool({
+  name: "guardrails.rule_remove",
+  description: "Remove a guardrail you added.",
+  permission: "admin.manage",
+  risk: "write",
+  input: z.object({ id: z.string().max(40) }),
+  async handler(ctx, { id }) {
+    const now = await getGuardrails(ctx.db);
+    if (!now.rules.some((r) => r.id === id)) throw new ToolError("not_found", "No such guardrail");
+    const next = cleanGuardrails({ ...now, rules: now.rules.filter((r) => r.id !== id) });
+    await saveGuardrails(ctx, next);
+    return { count: next.rules.length };
+  },
+});
+
+async function saveGuardrails(ctx: ToolContext, next: Guardrails): Promise<void> {
+  const value = JSON.stringify(next);
+  await ctx.db.insert(sysProperty).values({ key: GUARDRAIL_KEY, value }).onConflictDoUpdate({ target: sysProperty.key, set: { value } });
+  await ctx.emit("guardrails.changed", { rules: next.rules.length });
+}

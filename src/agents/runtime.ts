@@ -12,12 +12,12 @@ import { sysJournal, task } from "@/db/schema";
 import { loadPrincipal, type Principal } from "@/platform/principal";
 import { getTool, invoke } from "@/platform/tools";
 import { getProperty } from "@/platform/properties";
+import { getGuardrails, rulesForAgents } from "@/platform/guardrails";
 import { z } from "zod";
 import { AGENTS, type AgentName } from "./definitions";
 import { getModel, type Block, type Message, type ModelClient, type ModelTool } from "./model";
 import "@/tools";
 
-const MAX_STEPS = 12;
 const wireName = (tool: string) => tool.replace(/\./g, "-");
 
 async function log(db: Db, runId: string, authorId: string, body: string, kind: "work_note" | "system" = "work_note") {
@@ -52,7 +52,7 @@ export async function runLoop(o: LoopOptions): Promise<{ finished: boolean; text
   }
   // The organisation's own rules, written by an administrator, travel with every agent.
   const playbook = (await getProperty(o.db, "playbook"))?.trim();
-  const system = playbook ? `${o.system}\n\nYour organisation's playbook. Follow it wherever it applies:\n${playbook}` : o.system;
+  const system = (playbook ? `${o.system}\n\nYour organisation's playbook. Follow it wherever it applies:\n${playbook}` : o.system) + rulesForAgents(await getGuardrails(o.db));
   let text = "";
   const used = new Map<string, number>();
   for (let step = 0; step < o.maxSteps; step++) {
@@ -121,14 +121,15 @@ export async function executeRun(db: Db, runId: string, model: ModelClient): Pro
   }];
   await db.update(task).set({ state: "in_progress", updatedAt: new Date() }).where(eq(task.id, runId));
 
+  const { stepsPerRun } = await getGuardrails(db);
   try {
     const outcome = await runLoop({
-      db, agent, model, system: definition.system, messages, toolNames: definition.tools, maxSteps: MAX_STEPS, runId,
+      db, agent, model, system: definition.system, messages, toolNames: definition.tools, maxSteps: stepsPerRun, runId,
       onText: (text) => log(db, runId, agent.id, text),
       onTool: (line) => log(db, runId, agent.id, line, "system"),
     });
     if (outcome.finished) return finish("done", { summary: outcome.text, steps: outcome.steps });
-    return finish("failed", { summary: outcome.text, error: `Stopped after ${MAX_STEPS} steps without finishing` });
+    return finish("failed", { summary: outcome.text, error: `Stopped after ${stepsPerRun} steps without finishing` });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[agent:${payload.agent}]`, error);

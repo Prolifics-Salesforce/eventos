@@ -237,6 +237,7 @@ export const eventUpdate = defineTool({
     confirmationNote: z.string().max(2000).nullable().optional().describe("A few lines added to every confirmation email, e.g. parking or dress code"),
     reminders: z.boolean().optional().describe("Remind guests a day before and an hour before"),
     feedbackEmail: z.boolean().optional().describe("After the event, email everyone who attended and ask how it was"),
+    ticketPrice: z.number().int().min(0).max(10_000_000).nullable().optional().describe("What a place costs, in the event's currency. 0 or null means free"),
     capacity: z.number().int().positive().nullable().optional(),
     targetRegistrations: z.number().int().positive().nullable().optional(),
     targetLeads: z.number().int().positive().nullable().optional(),

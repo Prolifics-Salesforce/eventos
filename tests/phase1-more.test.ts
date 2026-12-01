@@ -31,9 +31,11 @@ const person = async (name: string, role: string) => (await loadPrincipal(db, aw
 const at = (ms: number) => new Date(Date.now() + ms).toISOString();
 /** A live event starting `startsIn` ms from now, with one guest per name. */
 const liveEvent = async (name: string, startsIn: number, guests: string[] = [], extra: Record<string, unknown> = {}) => {
-  const e = await ok<{ id: string; slug: string }>(organiser, "event.create", { name, kind: "field", startsAt: at(startsIn), ...extra });
+  // Guests register while the event is still ahead (nobody can register for one that is over); the dates are then set to what the test needs.
+  const e = await ok<{ id: string; slug: string }>(organiser, "event.create", { name, kind: "field", startsAt: at(Math.max(startsIn, 48 * HOUR)) });
   await ok(organiser, "event.set_status", { eventId: e.id, status: "live" });
   for (const g of guests) await ok(site, "registration.register_guest", { eventSlug: e.slug, firstName: g, email: `${g.toLowerCase()}@${e.slug}.test` });
+  await ok(organiser, "event.update", { eventId: e.id, startsAt: at(startsIn), ...extra });
   await drainEvents(db);
   return e;
 };

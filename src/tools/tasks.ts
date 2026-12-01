@@ -88,9 +88,10 @@ export const agentRun = defineTool({
     // Guardrail: a ceiling on agent work per day, for the whole instance and for each person, so a loop or a slip cannot run up a bill.
     const dayAgo = new Date(Date.now() - 24 * 3600_000);
     const recent = await ctx.db.select({ by: task.createdBy }).from(task).where(and(eq(task.taskType, "agent_run"), gte(task.createdAt, dayAgo)));
-    const cap = Number(process.env.AGENT_RUNS_PER_DAY ?? 200);
-    if (recent.length >= cap) throw new ToolError("too_many", `Agents have reached today's limit of ${cap} runs. They start again tomorrow.`);
-    if (ctx.principal.kind === "human" && recent.filter((r) => r.by === ctx.principal.id).length >= 40) throw new ToolError("too_many", "You have asked the agents for 40 pieces of work in the last day. Try again tomorrow.");
+    const { getGuardrails } = await import("@/platform/guardrails");
+    const limits = await getGuardrails(ctx.db);
+    if (recent.length >= limits.runsPerDay) throw new ToolError("too_many", `Agents have reached today's limit of ${limits.runsPerDay} runs. They start again tomorrow.`);
+    if (ctx.principal.kind === "human" && recent.filter((r) => r.by === ctx.principal.id).length >= limits.runsPerPerson) throw new ToolError("too_many", `You have asked the agents for ${limits.runsPerPerson} pieces of work in the last day. Try again tomorrow.`);
     const [row] = await ctx.db
       .insert(task)
       .values({

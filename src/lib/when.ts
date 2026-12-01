@@ -56,3 +56,9 @@ export function isoToZonedLocal(date: Date | null, timeZone: string): string {
   const get = (type: string) => parts.find((p) => p.type === type)!.value;
   return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
 }
+
+/** Whether an event is over: past its end, or twelve hours past its start when no end was given. */
+export function hasEnded(e: { startsAt: Date | null; endsAt: Date | null }, now = Date.now()): boolean {
+  if (!e.startsAt) return false;
+  return now > (e.endsAt?.getTime() ?? e.startsAt.getTime() + 12 * 3600_000);
+}

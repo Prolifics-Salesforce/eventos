@@ -55,7 +55,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
             <b>{!enabled ? "HubSpot is not connected" : status.lastError ? "The last sync had a problem" : "In step with the Prolifics website"}</b>
             <span className="small muted">
               {!enabled ? "Set HUBSPOT_SERVICE_KEY on the server to keep events in step with the website."
-                : `Events are kept in step with the HubSpot “Happenings” table on their own, about once a minute. ${status.lastSync ? `Last sync ${fmt(new Date(status.lastSync))}.` : "No sync has run yet."} ${today} ${today === 1 ? "sync" : "syncs"} in the last day.`}
+                : `Events are kept in step with the website on their own, about once a minute. ${status.lastSync ? `Last sync ${fmt(new Date(status.lastSync))}.` : "No sync has run yet."} ${today} ${today === 1 ? "sync" : "syncs"} in the last day.`}
             </span>
             {status.lastError && <span className="small" style={{ color: "var(--rose)" }}>{fmt(new Date(status.lastError.at))}: {status.lastError.message}</span>}
           </div>
