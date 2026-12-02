@@ -112,6 +112,16 @@ password reset and guest sign-in screens share one frame (`src/components/auth-s
 settings in `.env`, run `docker compose up -d --build`, then `docker compose exec app npm run db:seed`.
 Put a reverse proxy with HTTPS in front of port 3000 and back up the `dbdata` volume.
 
+### Branches
+
+There are two: `dev` and `main`. All work is pushed to `dev` first. The live site follows `main` and nothing else, so a change goes live only when `dev` is merged into `main`:
+
+```
+git checkout main && git merge --ff-only dev && git push origin main && git checkout dev
+```
+
+Vercel does not build `dev` (`vercel.json`): the hosting settings exist for production only, so a preview would have no database. Test `dev` on your own machine.
+
 ### On Vercel
 
 A serverless host has no long-running process, so three things work differently there:

@@ -1,6 +1,6 @@
 # EventOS gap analysis and build plan
 
-Written 27 November 2026. Compares EventOS (this repo, branch `Dev-1`) with Luma and Cvent.
+Written 27 November 2026. Compares EventOS (this repo, branch `dev`) with Luma and Cvent.
 
 **Sources.** Luma: its pricing page, the full help-centre index, and a signed-in walk through the host
 screens using a private test event (create form, Overview, Guests, Registration, Blasts, Insights, More,
