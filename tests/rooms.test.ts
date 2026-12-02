@@ -398,3 +398,17 @@ describe("the Scout", () => {
     expect(await startScoutRun(db, "test")).toBeNull();
   });
 });
+
+describe("roles repair themselves", () => {
+  it("puts the roles back when an older copy of the app has rewritten them", async () => {
+    const { repairRoles } = await import("@/platform/seed");
+    const { sysRole } = await import("@/db/schema");
+    expect(await repairRoles(db)).toBe(false);
+    // What an old build would write: an admin role without the newer screens.
+    await db.update(sysRole).set({ permissions: ["event.read", "event.write", "admin.manage"] }).where(eq(sysRole.name, "admin"));
+    expect((await loadPrincipal(db, admin.id))!.permissions.has("insights.read")).toBe(false);
+    expect(await repairRoles(db)).toBe(true);
+    const healed = (await loadPrincipal(db, admin.id))!;
+    for (const p of ["insights.read", "audit.read", "team.manage", "scout.review"]) expect(healed.permissions.has(p)).toBe(true);
+  });
+});

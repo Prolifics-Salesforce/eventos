@@ -12,6 +12,7 @@ import { acquireLease, releaseLease, sweepLimits } from "./limits";
 import { drainOutbox } from "./outbox";
 import { runSchedules } from "./schedules";
 import { maybeSyncWithHubSpot } from "./hubspot";
+import { repairRoles } from "./seed";
 
 const LEASE = "tick";
 /** Longer than the route may run, so a pass that is killed frees the lease soon after. */
@@ -50,6 +51,7 @@ export async function tick(db: Db, budgetMs = 240_000): Promise<TickResult> {
     }
   };
   try {
+    await repairRoles(db);
     await failStaleRuns(db, new Date());
     await deliver();
     await runSchedules(db);

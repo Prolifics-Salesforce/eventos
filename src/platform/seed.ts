@@ -42,6 +42,25 @@ export async function ensurePlatform(db: Db): Promise<void> {
   }
 }
 
+/**
+ * Puts the roles back the way this build defines them, if anything has changed them. Returns true when it had to.
+ * Roles live in the database, so an older copy of the app started against the same database (an old deployment,
+ * a copy on someone's laptop) rewrites them with its own shorter list and screens vanish for everyone.
+ * The scheduler calls this every minute, so the site repairs itself.
+ */
+export async function repairRoles(db: Db): Promise<boolean> {
+  const rows = await db.select({ name: sysRole.name, permissions: sysRole.permissions }).from(sysRole);
+  const same = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
+  const drifted = Object.entries(DEFAULT_ROLES).some(([name, permissions]) => {
+    const row = rows.find((r) => r.name === name);
+    return !row || !same(row.permissions, permissions);
+  });
+  if (!drifted) return false;
+  console.warn("[roles] The roles in the database did not match this build and were put back. Another copy of the app is probably running against this database.");
+  await ensurePlatform(db);
+  return true;
+}
+
 const serviceIds = new Map<string, string>();
 /** The principal for a built-in service account, with permissions read fresh. */
 export async function servicePrincipal(db: Db, name: "Public site" | "System" | "Concierge" | "HubSpot" | "Scout"): Promise<Principal> {
